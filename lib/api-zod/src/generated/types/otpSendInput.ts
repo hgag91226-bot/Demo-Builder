@@ -6,8 +6,6 @@
  * OpenAPI spec version: 0.1.0
  */
 
-export interface VerifyOtpRequest {
+export interface OtpSendInput {
   phoneNumber: string;
-  /** 6-digit OTP code */
-  otp: string;
 }

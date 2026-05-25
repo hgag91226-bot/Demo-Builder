@@ -7,7 +7,7 @@
  */
 import type { VerificationRecord } from './verificationRecord';
 
-export interface VerificationRecordsResponse {
+export interface VerificationRecordList {
   records: VerificationRecord[];
   total: number;
 }

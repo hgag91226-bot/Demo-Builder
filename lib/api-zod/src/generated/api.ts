@@ -9,7 +9,6 @@ import * as zod from 'zod';
 
 
 /**
- * Returns server health status
  * @summary Health check
  */
 export const HealthCheckResponse = zod.object({
@@ -18,27 +17,25 @@ export const HealthCheckResponse = zod.object({
 
 
 /**
- * Generates a 6-digit OTP and saves phone number + OTP to database
  * @summary Send OTP to phone number
  */
 export const SendOtpBody = zod.object({
-  "phoneNumber": zod.string().describe('Full phone number with country code')
+  "phoneNumber": zod.string()
 })
 
 export const SendOtpResponse = zod.object({
   "success": zod.boolean(),
   "message": zod.string(),
-  "otp": zod.string().describe('OTP code (returned in demo mode for testing)')
+  "otp": zod.string()
 })
 
 
 /**
- * Verifies the OTP code entered by the user and marks as verified
  * @summary Verify OTP code
  */
 export const VerifyOtpBody = zod.object({
   "phoneNumber": zod.string(),
-  "otp": zod.string().describe('6-digit OTP code')
+  "otp": zod.string()
 })
 
 export const VerifyOtpResponse = zod.object({
@@ -49,7 +46,6 @@ export const VerifyOtpResponse = zod.object({
 
 
 /**
- * Returns all phone verification records saved in the database
  * @summary Get all verification records
  */
 export const GetVerificationRecordsResponse = zod.object({
@@ -60,6 +56,66 @@ export const GetVerificationRecordsResponse = zod.object({
   "status": zod.enum(['pending', 'verified', 'expired']),
   "createdAt": zod.coerce.date(),
   "verifiedAt": zod.coerce.date().nullish()
+})),
+  "total": zod.number()
+})
+
+
+/**
+ * @summary Initialize or resume a user session
+ */
+export const InitSessionBody = zod.object({
+  "sessionId": zod.string()
+})
+
+export const InitSessionResponse = zod.object({
+  "success": zod.boolean(),
+  "sessionId": zod.string()
+})
+
+
+/**
+ * @summary Track a user navigation event
+ */
+export const TrackSessionEventBody = zod.object({
+  "sessionId": zod.string(),
+  "eventType": zod.string(),
+  "data": zod.string().nullish()
+})
+
+export const TrackSessionEventResponse = zod.object({
+  "success": zod.boolean()
+})
+
+
+/**
+ * @summary Admin login
+ */
+export const AdminLoginBody = zod.object({
+  "password": zod.string()
+})
+
+export const AdminLoginResponse = zod.object({
+  "success": zod.boolean(),
+  "token": zod.string()
+})
+
+
+/**
+ * @summary Get all sessions with their events
+ */
+export const GetAdminSessionsResponse = zod.object({
+  "sessions": zod.array(zod.object({
+  "sessionId": zod.string(),
+  "startedAt": zod.coerce.date(),
+  "lastSeenAt": zod.coerce.date(),
+  "events": zod.array(zod.object({
+  "id": zod.number(),
+  "eventType": zod.string(),
+  "data": zod.string().nullish(),
+  "createdAt": zod.coerce.date()
+})),
+  "currentStep": zod.string()
 })),
   "total": zod.number()
 })

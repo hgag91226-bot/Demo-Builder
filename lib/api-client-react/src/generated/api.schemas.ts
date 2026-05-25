@@ -9,25 +9,22 @@ export interface HealthStatus {
   status: string;
 }
 
-export interface SendOtpRequest {
-  /** Full phone number with country code */
+export interface OtpSendInput {
   phoneNumber: string;
 }
 
-export interface SendOtpResponse {
+export interface OtpSendResult {
   success: boolean;
   message: string;
-  /** OTP code (returned in demo mode for testing) */
   otp: string;
 }
 
-export interface VerifyOtpRequest {
+export interface OtpVerifyInput {
   phoneNumber: string;
-  /** 6-digit OTP code */
   otp: string;
 }
 
-export interface VerifyOtpResponse {
+export interface OtpVerifyResult {
   success: boolean;
   message: string;
   verified: boolean;
@@ -48,15 +45,66 @@ export interface VerificationRecord {
   otp: string;
   status: VerificationRecordStatus;
   createdAt: string;
+  /** @nullable */
   verifiedAt?: string | null;
 }
 
-export interface VerificationRecordsResponse {
+export interface VerificationRecordList {
   records: VerificationRecord[];
   total: number;
 }
 
-export interface ErrorResponse {
+export interface SessionInitInput {
+  sessionId: string;
+}
+
+export interface SessionInitResult {
+  success: boolean;
+  sessionId: string;
+}
+
+export interface SessionEventInput {
+  sessionId: string;
+  eventType: string;
+  /** @nullable */
+  data?: string | null;
+}
+
+export interface SessionEventResult {
+  success: boolean;
+}
+
+export interface AdminLoginInput {
+  password: string;
+}
+
+export interface AdminLoginResult {
+  success: boolean;
+  token: string;
+}
+
+export interface SessionEventRecord {
+  id: number;
+  eventType: string;
+  /** @nullable */
+  data?: string | null;
+  createdAt: string;
+}
+
+export interface SessionWithEvents {
+  sessionId: string;
+  startedAt: string;
+  lastSeenAt: string;
+  events: SessionEventRecord[];
+  currentStep: string;
+}
+
+export interface AdminSessionList {
+  sessions: SessionWithEvents[];
+  total: number;
+}
+
+export interface ApiError {
   success: boolean;
   message: string;
 }

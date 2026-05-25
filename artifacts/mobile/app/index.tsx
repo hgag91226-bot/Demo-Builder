@@ -1,20 +1,29 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Image,
+  Modal,
   Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
+  TouchableWithoutFeedback,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { initSession, trackEvent } from "../utils/session";
 
 const illustration = require("../assets/images/illustration.png");
 
 export default function AddAccountScreen() {
   const insets = useSafeAreaInsets();
+  const [menuVisible, setMenuVisible] = useState(false);
+  const menuAnchorRef = useRef<View>(null);
+
+  useEffect(() => {
+    initSession().then(() => trackEvent("APP_OPENED"));
+  }, []);
 
   return (
     <View
@@ -31,14 +40,45 @@ export default function AddAccountScreen() {
         <TouchableOpacity style={styles.iconBtn} onPress={() => {}}>
           <MaterialCommunityIcons name="arrow-left" size={24} color="#111B21" />
         </TouchableOpacity>
-        <TouchableOpacity style={styles.iconBtn} onPress={() => {}}>
+
+        <TouchableOpacity
+          ref={menuAnchorRef}
+          style={styles.iconBtn}
+          onPress={() => setMenuVisible(true)}
+        >
           <MaterialCommunityIcons name="dots-vertical" size={24} color="#111B21" />
         </TouchableOpacity>
       </View>
 
+      {/* Three-dot dropdown menu */}
+      <Modal
+        transparent
+        visible={menuVisible}
+        animationType="fade"
+        onRequestClose={() => setMenuVisible(false)}
+      >
+        <TouchableWithoutFeedback onPress={() => setMenuVisible(false)}>
+          <View style={styles.modalOverlay}>
+            <TouchableWithoutFeedback>
+              <View style={styles.menuCard}>
+                <TouchableOpacity
+                  style={styles.menuItem}
+                  onPress={() => {
+                    setMenuVisible(false);
+                    router.push("/settings");
+                  }}
+                >
+                  <MaterialCommunityIcons name="cog-outline" size={18} color="#111B21" style={styles.menuIcon} />
+                  <Text style={styles.menuLabel}>Settings</Text>
+                </TouchableOpacity>
+              </View>
+            </TouchableWithoutFeedback>
+          </View>
+        </TouchableWithoutFeedback>
+      </Modal>
+
       {/* Centre content */}
       <View style={styles.centerContent}>
-        {/* Exact illustration image provided by user */}
         <Image
           source={illustration}
           style={styles.illustration}
@@ -123,5 +163,37 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontFamily: "Inter_600SemiBold",
     letterSpacing: 0.2,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "transparent",
+  },
+  menuCard: {
+    position: "absolute",
+    top: Platform.OS === "web" ? 60 : 80,
+    right: 16,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 8,
+    elevation: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    minWidth: 150,
+    paddingVertical: 4,
+  },
+  menuItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  menuIcon: {
+    marginRight: 10,
+  },
+  menuLabel: {
+    fontSize: 15,
+    fontFamily: "Inter_400Regular",
+    color: "#111B21",
   },
 });

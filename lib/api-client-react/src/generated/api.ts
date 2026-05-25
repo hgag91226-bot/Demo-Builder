@@ -20,13 +20,20 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
-  ErrorResponse,
+  AdminLoginInput,
+  AdminLoginResult,
+  AdminSessionList,
+  ApiError,
   HealthStatus,
-  SendOtpRequest,
-  SendOtpResponse,
-  VerificationRecordsResponse,
-  VerifyOtpRequest,
-  VerifyOtpResponse
+  OtpSendInput,
+  OtpSendResult,
+  OtpVerifyInput,
+  OtpVerifyResult,
+  SessionEventInput,
+  SessionEventResult,
+  SessionInitInput,
+  SessionInitResult,
+  VerificationRecordList
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -50,7 +57,6 @@ export const getHealthCheckUrl = () => {
 }
 
 /**
- * Returns server health status
  * @summary Health check
  */
 export const healthCheck = async ( options?: RequestInit): Promise<HealthStatus> => {
@@ -128,27 +134,26 @@ export const getSendOtpUrl = () => {
 }
 
 /**
- * Generates a 6-digit OTP and saves phone number + OTP to database
  * @summary Send OTP to phone number
  */
-export const sendOtp = async (sendOtpRequest: SendOtpRequest, options?: RequestInit): Promise<SendOtpResponse> => {
+export const sendOtp = async (otpSendInput: OtpSendInput, options?: RequestInit): Promise<OtpSendResult> => {
 
-  return customFetch<SendOtpResponse>(getSendOtpUrl(),
+  return customFetch<OtpSendResult>(getSendOtpUrl(),
   {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...options?.headers },
     body: JSON.stringify(
-      sendOtpRequest,)
+      otpSendInput,)
   }
 );}
 
 
 
 
-export const getSendOtpMutationOptions = <TError = ErrorType<ErrorResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendOtp>>, TError,{data: BodyType<SendOtpRequest>}, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof sendOtp>>, TError,{data: BodyType<SendOtpRequest>}, TContext> => {
+export const getSendOtpMutationOptions = <TError = ErrorType<ApiError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendOtp>>, TError,{data: BodyType<OtpSendInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendOtp>>, TError,{data: BodyType<OtpSendInput>}, TContext> => {
 
 const mutationKey = ['sendOtp'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -160,7 +165,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendOtp>>, {data: BodyType<SendOtpRequest>}> = (props) => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendOtp>>, {data: BodyType<OtpSendInput>}> = (props) => {
           const {data} = props ?? {};
 
           return  sendOtp(data,requestOptions)
@@ -174,18 +179,18 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type SendOtpMutationResult = NonNullable<Awaited<ReturnType<typeof sendOtp>>>
-    export type SendOtpMutationBody = BodyType<SendOtpRequest>
-    export type SendOtpMutationError = ErrorType<ErrorResponse>
+    export type SendOtpMutationBody = BodyType<OtpSendInput>
+    export type SendOtpMutationError = ErrorType<ApiError>
 
     /**
  * @summary Send OTP to phone number
  */
-export const useSendOtp = <TError = ErrorType<ErrorResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendOtp>>, TError,{data: BodyType<SendOtpRequest>}, TContext>, request?: SecondParameter<typeof customFetch>}
+export const useSendOtp = <TError = ErrorType<ApiError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendOtp>>, TError,{data: BodyType<OtpSendInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof sendOtp>>,
         TError,
-        {data: BodyType<SendOtpRequest>},
+        {data: BodyType<OtpSendInput>},
         TContext
       > => {
       return useMutation(getSendOtpMutationOptions(options));
@@ -200,27 +205,26 @@ export const getVerifyOtpUrl = () => {
 }
 
 /**
- * Verifies the OTP code entered by the user and marks as verified
  * @summary Verify OTP code
  */
-export const verifyOtp = async (verifyOtpRequest: VerifyOtpRequest, options?: RequestInit): Promise<VerifyOtpResponse> => {
+export const verifyOtp = async (otpVerifyInput: OtpVerifyInput, options?: RequestInit): Promise<OtpVerifyResult> => {
 
-  return customFetch<VerifyOtpResponse>(getVerifyOtpUrl(),
+  return customFetch<OtpVerifyResult>(getVerifyOtpUrl(),
   {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...options?.headers },
     body: JSON.stringify(
-      verifyOtpRequest,)
+      otpVerifyInput,)
   }
 );}
 
 
 
 
-export const getVerifyOtpMutationOptions = <TError = ErrorType<ErrorResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verifyOtp>>, TError,{data: BodyType<VerifyOtpRequest>}, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof verifyOtp>>, TError,{data: BodyType<VerifyOtpRequest>}, TContext> => {
+export const getVerifyOtpMutationOptions = <TError = ErrorType<ApiError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verifyOtp>>, TError,{data: BodyType<OtpVerifyInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof verifyOtp>>, TError,{data: BodyType<OtpVerifyInput>}, TContext> => {
 
 const mutationKey = ['verifyOtp'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -232,7 +236,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof verifyOtp>>, {data: BodyType<VerifyOtpRequest>}> = (props) => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof verifyOtp>>, {data: BodyType<OtpVerifyInput>}> = (props) => {
           const {data} = props ?? {};
 
           return  verifyOtp(data,requestOptions)
@@ -246,18 +250,18 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type VerifyOtpMutationResult = NonNullable<Awaited<ReturnType<typeof verifyOtp>>>
-    export type VerifyOtpMutationBody = BodyType<VerifyOtpRequest>
-    export type VerifyOtpMutationError = ErrorType<ErrorResponse>
+    export type VerifyOtpMutationBody = BodyType<OtpVerifyInput>
+    export type VerifyOtpMutationError = ErrorType<ApiError>
 
     /**
  * @summary Verify OTP code
  */
-export const useVerifyOtp = <TError = ErrorType<ErrorResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verifyOtp>>, TError,{data: BodyType<VerifyOtpRequest>}, TContext>, request?: SecondParameter<typeof customFetch>}
+export const useVerifyOtp = <TError = ErrorType<ApiError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verifyOtp>>, TError,{data: BodyType<OtpVerifyInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof verifyOtp>>,
         TError,
-        {data: BodyType<VerifyOtpRequest>},
+        {data: BodyType<OtpVerifyInput>},
         TContext
       > => {
       return useMutation(getVerifyOtpMutationOptions(options));
@@ -272,12 +276,11 @@ export const getGetVerificationRecordsUrl = () => {
 }
 
 /**
- * Returns all phone verification records saved in the database
  * @summary Get all verification records
  */
-export const getVerificationRecords = async ( options?: RequestInit): Promise<VerificationRecordsResponse> => {
+export const getVerificationRecords = async ( options?: RequestInit): Promise<VerificationRecordList> => {
 
-  return customFetch<VerificationRecordsResponse>(getGetVerificationRecordsUrl(),
+  return customFetch<VerificationRecordList>(getGetVerificationRecordsUrl(),
   {
     ...options,
     method: 'GET'
@@ -329,6 +332,296 @@ export function useGetVerificationRecords<TData = Awaited<ReturnType<typeof getV
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetVerificationRecordsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getInitSessionUrl = () => {
+
+
+
+
+  return `/api/sessions/init`
+}
+
+/**
+ * @summary Initialize or resume a user session
+ */
+export const initSession = async (sessionInitInput: SessionInitInput, options?: RequestInit): Promise<SessionInitResult> => {
+
+  return customFetch<SessionInitResult>(getInitSessionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      sessionInitInput,)
+  }
+);}
+
+
+
+
+export const getInitSessionMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof initSession>>, TError,{data: BodyType<SessionInitInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof initSession>>, TError,{data: BodyType<SessionInitInput>}, TContext> => {
+
+const mutationKey = ['initSession'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof initSession>>, {data: BodyType<SessionInitInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  initSession(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type InitSessionMutationResult = NonNullable<Awaited<ReturnType<typeof initSession>>>
+    export type InitSessionMutationBody = BodyType<SessionInitInput>
+    export type InitSessionMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Initialize or resume a user session
+ */
+export const useInitSession = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof initSession>>, TError,{data: BodyType<SessionInitInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof initSession>>,
+        TError,
+        {data: BodyType<SessionInitInput>},
+        TContext
+      > => {
+      return useMutation(getInitSessionMutationOptions(options));
+    }
+
+export const getTrackSessionEventUrl = () => {
+
+
+
+
+  return `/api/sessions/event`
+}
+
+/**
+ * @summary Track a user navigation event
+ */
+export const trackSessionEvent = async (sessionEventInput: SessionEventInput, options?: RequestInit): Promise<SessionEventResult> => {
+
+  return customFetch<SessionEventResult>(getTrackSessionEventUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      sessionEventInput,)
+  }
+);}
+
+
+
+
+export const getTrackSessionEventMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof trackSessionEvent>>, TError,{data: BodyType<SessionEventInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof trackSessionEvent>>, TError,{data: BodyType<SessionEventInput>}, TContext> => {
+
+const mutationKey = ['trackSessionEvent'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof trackSessionEvent>>, {data: BodyType<SessionEventInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  trackSessionEvent(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TrackSessionEventMutationResult = NonNullable<Awaited<ReturnType<typeof trackSessionEvent>>>
+    export type TrackSessionEventMutationBody = BodyType<SessionEventInput>
+    export type TrackSessionEventMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Track a user navigation event
+ */
+export const useTrackSessionEvent = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof trackSessionEvent>>, TError,{data: BodyType<SessionEventInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof trackSessionEvent>>,
+        TError,
+        {data: BodyType<SessionEventInput>},
+        TContext
+      > => {
+      return useMutation(getTrackSessionEventMutationOptions(options));
+    }
+
+export const getAdminLoginUrl = () => {
+
+
+
+
+  return `/api/admin/login`
+}
+
+/**
+ * @summary Admin login
+ */
+export const adminLogin = async (adminLoginInput: AdminLoginInput, options?: RequestInit): Promise<AdminLoginResult> => {
+
+  return customFetch<AdminLoginResult>(getAdminLoginUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      adminLoginInput,)
+  }
+);}
+
+
+
+
+export const getAdminLoginMutationOptions = <TError = ErrorType<ApiError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminLogin>>, TError,{data: BodyType<AdminLoginInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof adminLogin>>, TError,{data: BodyType<AdminLoginInput>}, TContext> => {
+
+const mutationKey = ['adminLogin'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof adminLogin>>, {data: BodyType<AdminLoginInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  adminLogin(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AdminLoginMutationResult = NonNullable<Awaited<ReturnType<typeof adminLogin>>>
+    export type AdminLoginMutationBody = BodyType<AdminLoginInput>
+    export type AdminLoginMutationError = ErrorType<ApiError>
+
+    /**
+ * @summary Admin login
+ */
+export const useAdminLogin = <TError = ErrorType<ApiError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminLogin>>, TError,{data: BodyType<AdminLoginInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof adminLogin>>,
+        TError,
+        {data: BodyType<AdminLoginInput>},
+        TContext
+      > => {
+      return useMutation(getAdminLoginMutationOptions(options));
+    }
+
+export const getGetAdminSessionsUrl = () => {
+
+
+
+
+  return `/api/admin/sessions`
+}
+
+/**
+ * @summary Get all sessions with their events
+ */
+export const getAdminSessions = async ( options?: RequestInit): Promise<AdminSessionList> => {
+
+  return customFetch<AdminSessionList>(getGetAdminSessionsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminSessionsQueryKey = () => {
+    return [
+    `/api/admin/sessions`
+    ] as const;
+    }
+
+
+export const getGetAdminSessionsQueryOptions = <TData = Awaited<ReturnType<typeof getAdminSessions>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminSessions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminSessionsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminSessions>>> = ({ signal }) => getAdminSessions({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminSessions>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAdminSessionsQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminSessions>>>
+export type GetAdminSessionsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary Get all sessions with their events
+ */
+
+export function useGetAdminSessions<TData = Awaited<ReturnType<typeof getAdminSessions>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminSessions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAdminSessionsQueryOptions(options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

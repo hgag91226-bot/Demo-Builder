@@ -13,5 +13,6 @@ export interface VerificationRecord {
   otp: string;
   status: VerificationRecordStatus;
   createdAt: Date;
+  /** @nullable */
   verifiedAt?: Date | null;
 }

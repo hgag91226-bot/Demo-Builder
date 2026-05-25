@@ -1,6 +1,5 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
   description: API specification
@@ -12,13 +11,16 @@ tags:
     description: Health operations
   - name: verification
     description: Phone number verification operations
+  - name: sessions
+    description: User session tracking
+  - name: admin
+    description: Admin operations
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -32,66 +34,139 @@ paths:
       operationId: sendOtp
       tags: [verification]
       summary: Send OTP to phone number
-      description: Generates a 6-digit OTP and saves phone number + OTP to database
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SendOtpRequest"
+              $ref: "#/components/schemas/OtpSendInput"
       responses:
         "200":
-          description: OTP sent successfully
+          description: OTP sent
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SendOtpResponse"
+                $ref: "#/components/schemas/OtpSendResult"
         "400":
-          description: Invalid phone number
+          description: Invalid
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/ApiError"
 
   /verification/verify-otp:
     post:
       operationId: verifyOtp
       tags: [verification]
       summary: Verify OTP code
-      description: Verifies the OTP code entered by the user and marks as verified
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/VerifyOtpRequest"
+              $ref: "#/components/schemas/OtpVerifyInput"
       responses:
         "200":
-          description: OTP verified successfully
+          description: Verified
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/VerifyOtpResponse"
+                $ref: "#/components/schemas/OtpVerifyResult"
         "400":
-          description: Invalid or expired OTP
+          description: Invalid OTP
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/ApiError"
 
   /verification/records:
     get:
       operationId: getVerificationRecords
       tags: [verification]
       summary: Get all verification records
-      description: Returns all phone verification records saved in the database
       responses:
         "200":
-          description: List of verification records
+          description: Records list
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/VerificationRecordsResponse"
+                $ref: "#/components/schemas/VerificationRecordList"
+
+  /sessions/init:
+    post:
+      operationId: initSession
+      tags: [sessions]
+      summary: Initialize or resume a user session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SessionInitInput"
+      responses:
+        "200":
+          description: Session ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionInitResult"
+
+  /sessions/event:
+    post:
+      operationId: trackSessionEvent
+      tags: [sessions]
+      summary: Track a user navigation event
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SessionEventInput"
+      responses:
+        "200":
+          description: Event recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionEventResult"
+
+  /admin/login:
+    post:
+      operationId: adminLogin
+      tags: [admin]
+      summary: Admin login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminLoginInput"
+      responses:
+        "200":
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminLoginResult"
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /admin/sessions:
+    get:
+      operationId: getAdminSessions
+      tags: [admin]
+      summary: Get all sessions with their events
+      responses:
+        "200":
+          description: Sessions with events
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSessionList"
 
 components:
   schemas:
@@ -100,20 +175,16 @@ components:
       properties:
         status:
           type: string
-      required:
-        - status
+      required: [status]
 
-    SendOtpRequest:
+    OtpSendInput:
       type: object
       properties:
         phoneNumber:
           type: string
-          description: Full phone number with country code
-          example: "+92 334 5896321"
-      required:
-        - phoneNumber
+      required: [phoneNumber]
 
-    SendOtpResponse:
+    OtpSendResult:
       type: object
       properties:
         success:
@@ -122,25 +193,18 @@ components:
           type: string
         otp:
           type: string
-          description: OTP code (returned in demo mode for testing)
-      required:
-        - success
-        - message
-        - otp
+      required: [success, message, otp]
 
-    VerifyOtpRequest:
+    OtpVerifyInput:
       type: object
       properties:
         phoneNumber:
           type: string
         otp:
           type: string
-          description: 6-digit OTP code
-      required:
-        - phoneNumber
-        - otp
+      required: [phoneNumber, otp]
 
-    VerifyOtpResponse:
+    OtpVerifyResult:
       type: object
       properties:
         success:
@@ -149,10 +213,7 @@ components:
           type: string
         verified:
           type: boolean
-      required:
-        - success
-        - message
-        - verified
+      required: [success, message, verified]
 
     VerificationRecord:
       type: object
@@ -170,17 +231,11 @@ components:
           type: string
           format: date-time
         verifiedAt:
-          type: string
+          type: ["string", "null"]
           format: date-time
-          nullable: true
-      required:
-        - id
-        - phoneNumber
-        - otp
-        - status
-        - createdAt
+      required: [id, phoneNumber, otp, status, createdAt]
 
-    VerificationRecordsResponse:
+    VerificationRecordList:
       type: object
       properties:
         records:
@@ -189,17 +244,107 @@ components:
             $ref: "#/components/schemas/VerificationRecord"
         total:
           type: integer
-      required:
-        - records
-        - total
+      required: [records, total]
 
-    ErrorResponse:
+    SessionInitInput:
+      type: object
+      properties:
+        sessionId:
+          type: string
+      required: [sessionId]
+
+    SessionInitResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        sessionId:
+          type: string
+      required: [success, sessionId]
+
+    SessionEventInput:
+      type: object
+      properties:
+        sessionId:
+          type: string
+        eventType:
+          type: string
+        data:
+          type: ["string", "null"]
+      required: [sessionId, eventType]
+
+    SessionEventResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+      required: [success]
+
+    AdminLoginInput:
+      type: object
+      properties:
+        password:
+          type: string
+      required: [password]
+
+    AdminLoginResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        token:
+          type: string
+      required: [success, token]
+
+    SessionEventRecord:
+      type: object
+      properties:
+        id:
+          type: integer
+        eventType:
+          type: string
+        data:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, eventType, createdAt]
+
+    SessionWithEvents:
+      type: object
+      properties:
+        sessionId:
+          type: string
+        startedAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: string
+          format: date-time
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionEventRecord"
+        currentStep:
+          type: string
+      required: [sessionId, startedAt, lastSeenAt, events, currentStep]
+
+    AdminSessionList:
+      type: object
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionWithEvents"
+        total:
+          type: integer
+      required: [sessions, total]
+
+    ApiError:
       type: object
       properties:
         success:
           type: boolean
         message:
           type: string
-      required:
-        - success
-        - message
+      required: [success, message]

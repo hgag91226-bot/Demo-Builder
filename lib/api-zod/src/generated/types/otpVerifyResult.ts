@@ -6,7 +6,8 @@
  * OpenAPI spec version: 0.1.0
  */
 
-export interface ErrorResponse {
+export interface OtpVerifyResult {
   success: boolean;
   message: string;
+  verified: boolean;
 }

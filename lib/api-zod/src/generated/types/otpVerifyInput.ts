@@ -6,8 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 
-export interface VerifyOtpResponse {
-  success: boolean;
-  message: string;
-  verified: boolean;
+export interface OtpVerifyInput {
+  phoneNumber: string;
+  otp: string;
 }

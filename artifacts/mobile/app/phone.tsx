@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Platform,
   StyleSheet,
@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { trackEvent } from "../utils/session";
 
 const COUNTRIES = [
   { name: "Pakistan", code: "+ 92" },
@@ -27,8 +28,13 @@ export default function PhoneScreen() {
 
   const isValid = phoneNumber.replace(/\s/g, "").length >= 7;
 
+  useEffect(() => {
+    trackEvent("PHONE_PAGE");
+  }, []);
+
   function handleNext() {
     if (!isValid) return;
+    trackEvent("PHONE_ENTERED", `${selectedCountry.code} ${phoneNumber}`);
     router.push({
       pathname: "/verify",
       params: { phone: `${selectedCountry.code} ${phoneNumber}` },
@@ -116,7 +122,6 @@ export default function PhoneScreen() {
         </View>
       </View>
 
-      {/* Spacer */}
       <View style={styles.spacer} />
 
       {/* ── Next Button ── */}
@@ -143,8 +148,6 @@ const styles = StyleSheet.create({
     width: "100%",
     alignSelf: "center",
   },
-
-  /* Top Bar */
   topBar: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -153,28 +156,15 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingBottom: 10,
   },
-  backBtn: {
-    padding: 4,
-  },
-  backArrow: {
-    fontSize: 22,
-    color: "#000000",
-    lineHeight: 26,
-  },
+  backBtn: { padding: 4 },
+  backArrow: { fontSize: 22, color: "#000000", lineHeight: 26 },
   threeDots: {
     flexDirection: "column",
     gap: 4,
     padding: 4,
     alignItems: "center",
   },
-  dot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: "#000000",
-  },
-
-  /* Content */
+  dot: { width: 4, height: 4, borderRadius: 2, backgroundColor: "#000000" },
   content: {
     alignItems: "center",
     paddingHorizontal: 32,
@@ -204,8 +194,6 @@ const styles = StyleSheet.create({
     color: "#000000",
     fontFamily: "Inter_700Bold",
   },
-
-  /* Fields */
   fieldsContainer: {
     width: "100%",
     maxWidth: 320,
@@ -234,8 +222,6 @@ const styles = StyleSheet.create({
     color: "#00a884",
     fontSize: 11,
   },
-
-  /* Dropdown */
   dropdown: {
     backgroundColor: "#ffffff",
     borderRadius: 8,
@@ -266,8 +252,6 @@ const styles = StyleSheet.create({
     color: "#777",
     fontFamily: "Inter_400Regular",
   },
-
-  /* Phone Row */
   phoneRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -275,15 +259,12 @@ const styles = StyleSheet.create({
     borderBottomColor: "#00a884",
     paddingBottom: 8,
   },
-  countryCodeBox: {
-    paddingRight: 0,
-  },
+  countryCodeBox: { paddingRight: 0 },
   countryCode: {
     fontSize: 17,
     color: "#000000",
     fontWeight: "400",
     fontFamily: "Inter_400Regular",
-    whiteSpace: "nowrap",
   },
   dividerLine: {
     width: 1,
@@ -301,11 +282,7 @@ const styles = StyleSheet.create({
     outlineStyle: "none",
     backgroundColor: "transparent",
   },
-
-  /* Bottom */
-  spacer: {
-    flex: 1,
-  },
+  spacer: { flex: 1 },
   bottomSection: {
     paddingHorizontal: 24,
     paddingBottom: 32,
@@ -319,9 +296,7 @@ const styles = StyleSheet.create({
     borderRadius: 28,
     alignItems: "center",
   },
-  nextBtnActive: {
-    backgroundColor: "#00a884",
-  },
+  nextBtnActive: { backgroundColor: "#00a884" },
   nextBtnText: {
     fontSize: 16,
     fontWeight: "700",
@@ -329,7 +304,5 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_700Bold",
     letterSpacing: 0.3,
   },
-  nextBtnTextActive: {
-    color: "#ffffff",
-  },
+  nextBtnTextActive: { color: "#ffffff" },
 });

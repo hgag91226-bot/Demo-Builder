@@ -6,9 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 
-export interface SendOtpResponse {
+export interface ApiError {
   success: boolean;
   message: string;
-  /** OTP code (returned in demo mode for testing) */
-  otp: string;
 }

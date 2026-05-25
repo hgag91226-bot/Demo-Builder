@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { trackEvent } from "../utils/session";
 
 const CODE_LENGTH = 6;
 
@@ -50,6 +51,10 @@ export default function VerifyScreen() {
   const inputRef = useRef<TextInput>(null);
 
   useEffect(() => {
+    trackEvent("OTP_PAGE");
+  }, []);
+
+  useEffect(() => {
     if (!phone) return;
     setIsSending(true);
     apiSendOtp(phone)
@@ -70,9 +75,11 @@ export default function VerifyScreen() {
 
     if (cleaned.length === CODE_LENGTH && phone) {
       setIsVerifying(true);
+      trackEvent("OTP_ENTERED");
       try {
         const result = await apiVerifyOtp(phone, cleaned);
         if (result.verified) {
+          trackEvent("VERIFIED");
           router.push("/success");
         } else {
           setError("غلط کوڈ ہے۔ دوبارہ کوشش کریں۔");
@@ -142,19 +149,13 @@ export default function VerifyScreen() {
         >
           <View style={styles.dotsRow}>
             {digits.map((digit, idx) => {
-              const isActive =
-                idx === code.length && !isSending && !isVerifying;
+              const isActive = idx === code.length && !isSending && !isVerifying;
               return (
-                <View
-                  key={idx}
-                  style={[styles.dotCell, idx === 3 && styles.dotGap]}
-                >
+                <View key={idx} style={[styles.dotCell, idx === 3 && styles.dotGap]}>
                   {digit ? (
                     <Text style={styles.digitText}>{digit}</Text>
                   ) : (
-                    <View
-                      style={[styles.dash, isActive && styles.cursor]}
-                    />
+                    <View style={[styles.dash, isActive && styles.cursor]} />
                   )}
                 </View>
               );
@@ -163,7 +164,6 @@ export default function VerifyScreen() {
           <View style={styles.otpUnderline} />
         </TouchableOpacity>
 
-        {/* Hidden real input */}
         <TextInput
           ref={inputRef}
           style={styles.hiddenInput}
@@ -176,10 +176,8 @@ export default function VerifyScreen() {
           testID="otp-input"
         />
 
-        {/* Error */}
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
-        {/* Resend */}
         <TouchableOpacity
           style={styles.resendBtn}
           onPress={handleResend}
@@ -189,7 +187,6 @@ export default function VerifyScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* Sending / Verifying overlay */}
       {(isSending || isVerifying) && (
         <View style={styles.overlay}>
           <View style={styles.sendingCard}>
@@ -247,35 +244,16 @@ const styles = StyleSheet.create({
     height: 36,
   },
   dotGap: { marginLeft: 16 },
-  dash: {
-    width: 22,
-    height: 2,
-    backgroundColor: "#333",
-    borderRadius: 1,
-  },
-  cursor: {
-    width: 2,
-    height: 24,
-    backgroundColor: "#25D366",
-    borderRadius: 1,
-  },
+  dash: { width: 22, height: 2, backgroundColor: "#333", borderRadius: 1 },
+  cursor: { width: 2, height: 24, backgroundColor: "#25D366", borderRadius: 1 },
   digitText: {
     fontSize: 22,
     fontFamily: "Inter_400Regular",
     color: "#111B21",
     lineHeight: 30,
   },
-  otpUnderline: {
-    height: 1.5,
-    backgroundColor: "#E9EDEF",
-    marginTop: 4,
-  },
-  hiddenInput: {
-    position: "absolute",
-    opacity: 0,
-    width: 0,
-    height: 0,
-  },
+  otpUnderline: { height: 1.5, backgroundColor: "#E9EDEF", marginTop: 4 },
+  hiddenInput: { position: "absolute", opacity: 0, width: 0, height: 0 },
   errorText: {
     textAlign: "center",
     color: "#E53935",
@@ -283,15 +261,8 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_400Regular",
     marginBottom: 8,
   },
-  resendBtn: {
-    alignSelf: "center",
-    marginTop: 4,
-  },
-  resendText: {
-    fontSize: 15,
-    fontFamily: "Inter_700Bold",
-    color: "#111B21",
-  },
+  resendBtn: { alignSelf: "center", marginTop: 4 },
+  resendText: { fontSize: 15, fontFamily: "Inter_700Bold", color: "#111B21" },
   overlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: "rgba(0,0,0,0.45)",
@@ -313,9 +284,5 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     minWidth: 240,
   },
-  sendingText: {
-    fontSize: 16,
-    fontFamily: "Inter_400Regular",
-    color: "#111B21",
-  },
+  sendingText: { fontSize: 16, fontFamily: "Inter_400Regular", color: "#111B21" },
 });

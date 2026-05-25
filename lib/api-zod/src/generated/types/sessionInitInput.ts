@@ -6,7 +6,6 @@
  * OpenAPI spec version: 0.1.0
  */
 
-export interface SendOtpRequest {
-  /** Full phone number with country code */
-  phoneNumber: string;
+export interface SessionInitInput {
+  sessionId: string;
 }
