@@ -1,4 +1,3 @@
-import { MaterialCommunityIcons, MaterialIcons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import React, { useState } from "react";
 import {
@@ -11,15 +10,13 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import colors from "@/constants/colors";
-
 const COUNTRIES = [
-  { name: "Pakistan", code: "+92" },
-  { name: "India", code: "+91" },
-  { name: "United States", code: "+1" },
-  { name: "United Kingdom", code: "+44" },
-  { name: "UAE", code: "+971" },
-  { name: "Saudi Arabia", code: "+966" },
+  { name: "Pakistan", code: "+ 92" },
+  { name: "India", code: "+ 91" },
+  { name: "United States", code: "+ 1" },
+  { name: "United Kingdom", code: "+ 44" },
+  { name: "UAE", code: "+ 971" },
+  { name: "Saudi Arabia", code: "+ 966" },
 ];
 
 export default function PhoneScreen() {
@@ -27,7 +24,6 @@ export default function PhoneScreen() {
   const [selectedCountry, setSelectedCountry] = useState(COUNTRIES[0]);
   const [phoneNumber, setPhoneNumber] = useState("");
   const [showCountryPicker, setShowCountryPicker] = useState(false);
-  const [phoneFocused, setPhoneFocused] = useState(false);
 
   const isValid = phoneNumber.replace(/\s/g, "").length >= 7;
 
@@ -42,41 +38,44 @@ export default function PhoneScreen() {
   return (
     <View
       style={[
-        styles.container,
+        styles.screen,
         {
-          paddingTop: insets.top + (Platform.OS === "web" ? 40 : 8),
-          paddingBottom: insets.bottom + (Platform.OS === "web" ? 24 : 16),
+          paddingTop: insets.top + (Platform.OS === "web" ? 0 : 0),
+          paddingBottom: insets.bottom + (Platform.OS === "web" ? 0 : 0),
         },
       ]}
     >
-      {/* Header row */}
-      <View style={styles.headerRow}>
-        <TouchableOpacity style={styles.iconBtn} onPress={() => router.back()}>
-          <MaterialIcons name="arrow-back" size={24} color="#111B21" />
+      {/* ── Top Bar ── */}
+      <View style={styles.topBar}>
+        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+          <Text style={styles.backArrow}>←</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.iconBtn} onPress={() => {}}>
-          <MaterialCommunityIcons name="dots-vertical" size={24} color="#111B21" />
-        </TouchableOpacity>
+        <View style={styles.threeDots}>
+          <View style={styles.dot} />
+          <View style={styles.dot} />
+          <View style={styles.dot} />
+        </View>
       </View>
 
+      {/* ── Main Content ── */}
       <View style={styles.content}>
-        <Text style={styles.title}>Enter your phone number</Text>
-        <Text style={styles.description}>
-          {"WhatsApp will need to verify your\nphone number. Carrier charges may\napply. "}
-          <Text style={styles.bold}>What&apos;s my number?</Text>
+        <Text style={styles.mainTitle}>Enter your phone number</Text>
+
+        <Text style={styles.subText}>
+          {"WhatsApp will need to verify your phone number. Carrier charges may apply. "}
+          <Text style={styles.subTextBold}>What&apos;s my number?</Text>
         </Text>
 
-        {/* Country Picker */}
-        <View style={styles.fieldGroup}>
+        <View style={styles.fieldsContainer}>
+          {/* Country Selector */}
           <TouchableOpacity
-            style={styles.countryRow}
+            style={styles.countryField}
             onPress={() => setShowCountryPicker(!showCountryPicker)}
             activeOpacity={0.7}
           >
-            <Text style={styles.countryText}>{selectedCountry.name}</Text>
-            <MaterialIcons name="arrow-drop-down" size={26} color="#00A884" />
+            <Text style={styles.countryName}>{selectedCountry.name}</Text>
+            <Text style={styles.dropdownArrow}>▼</Text>
           </TouchableOpacity>
-          <View style={styles.greenLine} />
 
           {/* Country Dropdown */}
           {showCountryPicker && (
@@ -90,200 +89,247 @@ export default function PhoneScreen() {
                     setShowCountryPicker(false);
                   }}
                 >
-                  <Text style={styles.dropdownText}>{country.name}</Text>
-                  <Text style={styles.dropdownCode}>{country.code}</Text>
+                  <Text style={styles.dropdownItemName}>{country.name}</Text>
+                  <Text style={styles.dropdownItemCode}>{country.code}</Text>
                 </TouchableOpacity>
               ))}
             </View>
           )}
-        </View>
 
-        {/* Phone Number Row */}
-        <View style={styles.phoneGroup}>
+          {/* Phone Number Row */}
           <View style={styles.phoneRow}>
-            <Text style={styles.dialCode}>{selectedCountry.code}</Text>
-            <View style={styles.phoneInputWrap}>
-              <TextInput
-                style={[
-                  styles.phoneInput,
-                  phoneFocused && styles.phoneInputFocused,
-                ]}
-                placeholder="Phone number"
-                placeholderTextColor="#8696A0"
-                keyboardType="phone-pad"
-                value={phoneNumber}
-                onChangeText={setPhoneNumber}
-                onFocus={() => setPhoneFocused(true)}
-                onBlur={() => setPhoneFocused(false)}
-                autoFocus
-                selectionColor="#00A884"
-              />
+            <View style={styles.countryCodeBox}>
+              <Text style={styles.countryCode}>{selectedCountry.code}</Text>
             </View>
+            <View style={styles.dividerLine} />
+            <TextInput
+              style={styles.phoneInput}
+              placeholder="Phone number"
+              placeholderTextColor="#aaaaaa"
+              keyboardType="phone-pad"
+              value={phoneNumber}
+              onChangeText={setPhoneNumber}
+              autoFocus
+              selectionColor="#00a884"
+            />
           </View>
-          <View style={[styles.greenLine, phoneFocused && styles.greenLineFocused]} />
         </View>
       </View>
 
-      {/* Next button */}
-      <TouchableOpacity
-        style={[
-          styles.button,
-          isValid ? styles.buttonActive : styles.buttonDisabled,
-        ]}
-        onPress={handleNext}
-        activeOpacity={isValid ? 0.85 : 1}
-      >
-        <Text
-          style={[
-            styles.buttonText,
-            !isValid && styles.buttonTextDisabled,
-          ]}
+      {/* Spacer */}
+      <View style={styles.spacer} />
+
+      {/* ── Next Button ── */}
+      <View style={styles.bottomSection}>
+        <TouchableOpacity
+          style={[styles.nextBtn, isValid && styles.nextBtnActive]}
+          onPress={handleNext}
+          activeOpacity={isValid ? 0.85 : 1}
         >
-          Next
-        </Text>
-      </TouchableOpacity>
+          <Text style={[styles.nextBtnText, isValid && styles.nextBtnTextActive]}>
+            Next
+          </Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
-    backgroundColor: "#FFFFFF",
-    paddingHorizontal: 24,
+    backgroundColor: "#ffffff",
+    maxWidth: 420,
+    width: "100%",
+    alignSelf: "center",
   },
-  headerRow: {
+
+  /* Top Bar */
+  topBar: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 20,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 10,
   },
-  iconBtn: {
-    padding: 8,
+  backBtn: {
+    padding: 4,
   },
+  backArrow: {
+    fontSize: 22,
+    color: "#000000",
+    lineHeight: 26,
+  },
+  threeDots: {
+    flexDirection: "column",
+    gap: 4,
+    padding: 4,
+    alignItems: "center",
+  },
+  dot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#000000",
+  },
+
+  /* Content */
   content: {
-    flex: 1,
+    alignItems: "center",
+    paddingHorizontal: 32,
+    paddingTop: 24,
   },
-  title: {
-    fontSize: 26,
-    fontFamily: "Inter_700Bold",
-    color: "#111B21",
-    marginBottom: 10,
-    lineHeight: 34,
-  },
-  description: {
-    fontSize: 14.5,
+  mainTitle: {
+    fontSize: 28,
+    fontWeight: "400",
+    color: "#000000",
+    lineHeight: 35,
+    marginBottom: 18,
+    letterSpacing: -0.2,
+    textAlign: "center",
     fontFamily: "Inter_400Regular",
-    color: "#111B21",
-    lineHeight: 22,
-    marginBottom: 32,
   },
-  bold: {
+  subText: {
+    fontSize: 15,
+    color: "#333333",
+    lineHeight: 22.5,
+    marginBottom: 36,
+    maxWidth: 320,
+    textAlign: "center",
+    fontFamily: "Inter_400Regular",
+  },
+  subTextBold: {
+    fontWeight: "700",
+    color: "#000000",
     fontFamily: "Inter_700Bold",
   },
-  fieldGroup: {
-    marginBottom: 8,
+
+  /* Fields */
+  fieldsContainer: {
+    width: "100%",
+    maxWidth: 320,
   },
-  countryRow: {
+  countryField: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 10,
-    paddingHorizontal: 4,
+    paddingBottom: 8,
+    borderBottomWidth: 1.5,
+    borderBottomColor: "#00a884",
+    marginBottom: 20,
   },
-  countryText: {
+  countryName: {
+    fontSize: 17,
+    color: "#000000",
+    fontWeight: "400",
     flex: 1,
-    fontSize: 16,
-    fontFamily: "Inter_400Regular",
-    color: "#111B21",
     textAlign: "center",
+    paddingRight: 24,
+    fontFamily: "Inter_400Regular",
   },
-  greenLine: {
-    height: 1.8,
-    backgroundColor: "#00A884",
+  dropdownArrow: {
+    position: "absolute",
+    right: 0,
+    color: "#00a884",
+    fontSize: 11,
   },
-  greenLineFocused: {
-    height: 2,
-    backgroundColor: "#00A884",
-  },
+
+  /* Dropdown */
   dropdown: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "#ffffff",
     borderRadius: 8,
-    elevation: 6,
+    elevation: 8,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.18,
+    shadowOpacity: 0.2,
     shadowRadius: 6,
-    marginTop: 2,
+    marginBottom: 12,
     zIndex: 100,
   },
   dropdownItem: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingHorizontal: 18,
-    paddingVertical: 15,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     borderBottomWidth: 0.5,
-    borderBottomColor: "#E9EDEF",
+    borderBottomColor: "#e0e0e0",
   },
-  dropdownText: {
+  dropdownItemName: {
     fontSize: 15,
+    color: "#000",
     fontFamily: "Inter_400Regular",
-    color: "#111B21",
   },
-  dropdownCode: {
+  dropdownItemCode: {
     fontSize: 14,
-    fontFamily: "Inter_500Medium",
-    color: "#667781",
+    color: "#777",
+    fontFamily: "Inter_400Regular",
   },
-  phoneGroup: {
-    marginTop: 8,
-  },
+
+  /* Phone Row */
   phoneRow: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 8,
-    paddingHorizontal: 4,
-    gap: 16,
+    borderBottomWidth: 1.5,
+    borderBottomColor: "#00a884",
+    paddingBottom: 8,
   },
-  dialCode: {
-    fontSize: 16,
+  countryCodeBox: {
+    paddingRight: 0,
+  },
+  countryCode: {
+    fontSize: 17,
+    color: "#000000",
+    fontWeight: "400",
     fontFamily: "Inter_400Regular",
-    color: "#00A884",
-    minWidth: 36,
+    whiteSpace: "nowrap",
   },
-  phoneInputWrap: {
-    flex: 1,
+  dividerLine: {
+    width: 1,
+    height: 20,
+    backgroundColor: "#bbbbbb",
+    marginHorizontal: 14,
   },
   phoneInput: {
-    fontSize: 16,
+    flex: 1,
+    fontSize: 17,
+    color: "#000000",
     fontFamily: "Inter_400Regular",
-    color: "#111B21",
-    paddingVertical: 2,
-    paddingHorizontal: 0,
+    fontWeight: "400",
+    paddingVertical: 0,
     outlineStyle: "none",
+    backgroundColor: "transparent",
   },
-  phoneInputFocused: {
-    outlineStyle: "none",
+
+  /* Bottom */
+  spacer: {
+    flex: 1,
   },
-  button: {
-    borderRadius: 28,
-    paddingVertical: 16,
+  bottomSection: {
+    paddingHorizontal: 24,
+    paddingBottom: 32,
     alignItems: "center",
-    marginTop: 16,
   },
-  buttonActive: {
-    backgroundColor: "#00A884",
+  nextBtn: {
+    width: "100%",
+    maxWidth: 360,
+    paddingVertical: 16,
+    backgroundColor: "#e8e8e8",
+    borderRadius: 28,
+    alignItems: "center",
   },
-  buttonDisabled: {
-    backgroundColor: "#EDEDED",
+  nextBtnActive: {
+    backgroundColor: "#00a884",
   },
-  buttonText: {
-    color: "#FFFFFF",
+  nextBtnText: {
     fontSize: 16,
-    fontFamily: "Inter_600SemiBold",
+    fontWeight: "700",
+    color: "#000000",
+    fontFamily: "Inter_700Bold",
+    letterSpacing: 0.3,
   },
-  buttonTextDisabled: {
-    color: "#8696A0",
+  nextBtnTextActive: {
+    color: "#ffffff",
   },
 });
