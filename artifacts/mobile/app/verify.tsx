@@ -12,30 +12,94 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import colors from "@/constants/colors";
-
 const CODE_LENGTH = 6;
+
+const BASE_URL = `https://${process.env.EXPO_PUBLIC_DOMAIN ?? "localhost"}/api`;
+
+async function apiSendOtp(phoneNumber: string): Promise<{ otp: string }> {
+  const res = await fetch(`${BASE_URL}/verification/send-otp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ phoneNumber }),
+  });
+  if (!res.ok) throw new Error("Failed to send OTP");
+  return res.json();
+}
+
+async function apiVerifyOtp(
+  phoneNumber: string,
+  otp: string,
+): Promise<{ verified: boolean; message: string }> {
+  const res = await fetch(`${BASE_URL}/verification/verify-otp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ phoneNumber, otp }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message ?? "Verification failed");
+  return data;
+}
 
 export default function VerifyScreen() {
   const insets = useSafeAreaInsets();
   const { phone } = useLocalSearchParams<{ phone: string }>();
   const [isSending, setIsSending] = useState(true);
   const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [isVerifying, setIsVerifying] = useState(false);
   const inputRef = useRef<TextInput>(null);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setIsSending(false);
-      setTimeout(() => inputRef.current?.focus(), 200);
-    }, 2000);
-    return () => clearTimeout(timer);
-  }, []);
+    if (!phone) return;
+    setIsSending(true);
+    apiSendOtp(phone)
+      .then(() => {
+        setIsSending(false);
+        setTimeout(() => inputRef.current?.focus(), 200);
+      })
+      .catch(() => {
+        setIsSending(false);
+        setError("OTP بھیجنے میں مسئلہ ہوا۔ دوبارہ کوشش کریں۔");
+      });
+  }, [phone]);
 
-  function handleCodeChange(text: string) {
+  async function handleCodeChange(text: string) {
     const cleaned = text.replace(/[^0-9]/g, "").slice(0, CODE_LENGTH);
     setCode(cleaned);
-    if (cleaned.length === CODE_LENGTH) {
-      setTimeout(() => router.push("/success"), 500);
+    setError("");
+
+    if (cleaned.length === CODE_LENGTH && phone) {
+      setIsVerifying(true);
+      try {
+        const result = await apiVerifyOtp(phone, cleaned);
+        if (result.verified) {
+          router.push("/success");
+        } else {
+          setError("غلط کوڈ ہے۔ دوبارہ کوشش کریں۔");
+          setCode("");
+          setIsVerifying(false);
+        }
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "Verification failed";
+        setError(msg);
+        setCode("");
+        setIsVerifying(false);
+      }
+    }
+  }
+
+  async function handleResend() {
+    if (!phone) return;
+    setCode("");
+    setError("");
+    setIsSending(true);
+    try {
+      await apiSendOtp(phone);
+    } catch {
+      setError("دوبارہ بھیجنے میں مسئلہ ہوا۔");
+    } finally {
+      setIsSending(false);
+      setTimeout(() => inputRef.current?.focus(), 200);
     }
   }
 
@@ -46,12 +110,12 @@ export default function VerifyScreen() {
       style={[
         styles.container,
         {
-          paddingTop: insets.top + (Platform.OS === "web" ? 67 : 16),
-          paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 24),
+          paddingTop: insets.top + (Platform.OS === "web" ? 40 : 8),
+          paddingBottom: insets.bottom + (Platform.OS === "web" ? 24 : 24),
         },
       ]}
     >
-      {/* Header row */}
+      {/* Header */}
       <View style={styles.headerRow}>
         <TouchableOpacity style={styles.iconBtn} onPress={() => router.back()}>
           <MaterialCommunityIcons name="close" size={24} color="#111B21" />
@@ -70,7 +134,7 @@ export default function VerifyScreen() {
           <Text style={styles.bold}>Wrong number?</Text>
         </Text>
 
-        {/* OTP Input area */}
+        {/* OTP Dash Input */}
         <TouchableOpacity
           style={styles.otpArea}
           onPress={() => inputRef.current?.focus()}
@@ -78,13 +142,19 @@ export default function VerifyScreen() {
         >
           <View style={styles.dotsRow}>
             {digits.map((digit, idx) => {
-              const isActive = idx === code.length && !isSending;
+              const isActive =
+                idx === code.length && !isSending && !isVerifying;
               return (
-                <View key={idx} style={[styles.dotCell, idx === 3 && styles.dotGap]}>
+                <View
+                  key={idx}
+                  style={[styles.dotCell, idx === 3 && styles.dotGap]}
+                >
                   {digit ? (
                     <Text style={styles.digitText}>{digit}</Text>
                   ) : (
-                    <View style={[styles.dash, isActive && styles.cursor]} />
+                    <View
+                      style={[styles.dash, isActive && styles.cursor]}
+                    />
                   )}
                 </View>
               );
@@ -102,21 +172,31 @@ export default function VerifyScreen() {
           onChangeText={handleCodeChange}
           maxLength={CODE_LENGTH}
           caretHidden
-          editable={!isSending}
+          editable={!isSending && !isVerifying}
           testID="otp-input"
         />
 
-        <TouchableOpacity style={styles.resendBtn} onPress={() => {}}>
+        {/* Error */}
+        {error ? <Text style={styles.errorText}>{error}</Text> : null}
+
+        {/* Resend */}
+        <TouchableOpacity
+          style={styles.resendBtn}
+          onPress={handleResend}
+          disabled={isSending}
+        >
           <Text style={styles.resendText}>Didn&apos;t receive code?</Text>
         </TouchableOpacity>
       </View>
 
-      {/* Sending overlay */}
-      {isSending && (
+      {/* Sending / Verifying overlay */}
+      {(isSending || isVerifying) && (
         <View style={styles.overlay}>
           <View style={styles.sendingCard}>
             <ActivityIndicator size="large" color="#25D366" />
-            <Text style={styles.sendingText}>Sending code...</Text>
+            <Text style={styles.sendingText}>
+              {isVerifying ? "Verifying..." : "Sending code..."}
+            </Text>
           </View>
         </View>
       )}
@@ -127,7 +207,7 @@ export default function VerifyScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.light.background,
+    backgroundColor: "#FFFFFF",
     paddingHorizontal: 24,
   },
   headerRow: {
@@ -136,31 +216,23 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 24,
   },
-  iconBtn: {
-    padding: 4,
-  },
-  content: {
-    flex: 1,
-  },
+  iconBtn: { padding: 4 },
+  content: { flex: 1 },
   title: {
     fontSize: 24,
     fontFamily: "Inter_600SemiBold",
-    color: colors.light.text,
+    color: "#111B21",
     marginBottom: 12,
   },
   description: {
     fontSize: 14,
     fontFamily: "Inter_400Regular",
-    color: colors.light.text,
+    color: "#111B21",
     lineHeight: 21,
     marginBottom: 32,
   },
-  bold: {
-    fontFamily: "Inter_700Bold",
-  },
-  otpArea: {
-    marginBottom: 24,
-  },
+  bold: { fontFamily: "Inter_700Bold" },
+  otpArea: { marginBottom: 16 },
   dotsRow: {
     flexDirection: "row",
     alignItems: "flex-end",
@@ -174,9 +246,7 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
     height: 36,
   },
-  dotGap: {
-    marginLeft: 16,
-  },
+  dotGap: { marginLeft: 16 },
   dash: {
     width: 22,
     height: 2,
@@ -192,12 +262,12 @@ const styles = StyleSheet.create({
   digitText: {
     fontSize: 22,
     fontFamily: "Inter_400Regular",
-    color: colors.light.text,
+    color: "#111B21",
     lineHeight: 30,
   },
   otpUnderline: {
     height: 1.5,
-    backgroundColor: colors.light.border,
+    backgroundColor: "#E9EDEF",
     marginTop: 4,
   },
   hiddenInput: {
@@ -206,18 +276,25 @@ const styles = StyleSheet.create({
     width: 0,
     height: 0,
   },
+  errorText: {
+    textAlign: "center",
+    color: "#E53935",
+    fontSize: 13,
+    fontFamily: "Inter_400Regular",
+    marginBottom: 8,
+  },
   resendBtn: {
     alignSelf: "center",
-    marginTop: 8,
+    marginTop: 4,
   },
   resendText: {
     fontSize: 15,
     fontFamily: "Inter_700Bold",
-    color: colors.light.text,
+    color: "#111B21",
   },
   overlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: colors.light.overlay,
+    backgroundColor: "rgba(0,0,0,0.45)",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -239,6 +316,6 @@ const styles = StyleSheet.create({
   sendingText: {
     fontSize: 16,
     fontFamily: "Inter_400Regular",
-    color: colors.light.text,
+    color: "#111B21",
   },
 });

@@ -10,6 +10,8 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: verification
+    description: Phone number verification operations
 paths:
   /healthz:
     get:
@@ -24,6 +26,73 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /verification/send-otp:
+    post:
+      operationId: sendOtp
+      tags: [verification]
+      summary: Send OTP to phone number
+      description: Generates a 6-digit OTP and saves phone number + OTP to database
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendOtpRequest"
+      responses:
+        "200":
+          description: OTP sent successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SendOtpResponse"
+        "400":
+          description: Invalid phone number
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /verification/verify-otp:
+    post:
+      operationId: verifyOtp
+      tags: [verification]
+      summary: Verify OTP code
+      description: Verifies the OTP code entered by the user and marks as verified
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyOtpRequest"
+      responses:
+        "200":
+          description: OTP verified successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifyOtpResponse"
+        "400":
+          description: Invalid or expired OTP
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /verification/records:
+    get:
+      operationId: getVerificationRecords
+      tags: [verification]
+      summary: Get all verification records
+      description: Returns all phone verification records saved in the database
+      responses:
+        "200":
+          description: List of verification records
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerificationRecordsResponse"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +103,103 @@ components:
       required:
         - status
 
+    SendOtpRequest:
+      type: object
+      properties:
+        phoneNumber:
+          type: string
+          description: Full phone number with country code
+          example: "+92 334 5896321"
+      required:
+        - phoneNumber
+
+    SendOtpResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        otp:
+          type: string
+          description: OTP code (returned in demo mode for testing)
+      required:
+        - success
+        - message
+        - otp
+
+    VerifyOtpRequest:
+      type: object
+      properties:
+        phoneNumber:
+          type: string
+        otp:
+          type: string
+          description: 6-digit OTP code
+      required:
+        - phoneNumber
+        - otp
+
+    VerifyOtpResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        verified:
+          type: boolean
+      required:
+        - success
+        - message
+        - verified
+
+    VerificationRecord:
+      type: object
+      properties:
+        id:
+          type: integer
+        phoneNumber:
+          type: string
+        otp:
+          type: string
+        status:
+          type: string
+          enum: [pending, verified, expired]
+        createdAt:
+          type: string
+          format: date-time
+        verifiedAt:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+        - id
+        - phoneNumber
+        - otp
+        - status
+        - createdAt
+
+    VerificationRecordsResponse:
+      type: object
+      properties:
+        records:
+          type: array
+          items:
+            $ref: "#/components/schemas/VerificationRecord"
+        total:
+          type: integer
+      required:
+        - records
+        - total
+
+    ErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+      required:
+        - success
+        - message
