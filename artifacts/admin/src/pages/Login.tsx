@@ -82,9 +82,6 @@ export default function Login() {
             </button>
           </form>
 
-          <p className="text-center text-xs text-muted-foreground mt-4">
-            Default password: <code className="bg-muted px-1 rounded">admin123</code>
-          </p>
         </div>
       </div>
     </div>
