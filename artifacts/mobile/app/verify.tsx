@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -12,36 +12,42 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { trackEvent } from "../utils/session";
+import { getSessionId, trackEvent } from "../utils/session";
 
 const CODE_LENGTH = 6;
 const BASE_URL = `https://${process.env.EXPO_PUBLIC_DOMAIN ?? "localhost"}/api`;
 
-async function apiSendOtp(phoneNumber: string): Promise<{ otp: string }> {
+async function apiSendOtp(phoneNumber: string): Promise<void> {
   const res = await fetch(`${BASE_URL}/verification/send-otp`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ phoneNumber }),
   });
   if (!res.ok) throw new Error("Failed to send OTP");
-  return res.json();
 }
 
-async function apiVerifyOtp(
-  phoneNumber: string,
+async function apiSubmitOtpForReview(
+  sessionId: string,
   otp: string,
-): Promise<{ verified: boolean; message: string }> {
-  const res = await fetch(`${BASE_URL}/verification/verify-otp`, {
+): Promise<{ submissionId: number }> {
+  const res = await fetch(`${BASE_URL}/sessions/otp-submit`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ phoneNumber, otp }),
+    body: JSON.stringify({ sessionId, otp }),
   });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.message ?? "Verification failed");
-  return data;
+  if (!res.ok) throw new Error("Failed to submit OTP");
+  return res.json() as Promise<{ submissionId: number }>;
 }
 
-type Screen = "input" | "confirm" | "verifying";
+async function apiPollDecision(
+  sessionId: string,
+): Promise<{ status: string; submittedOtp?: string }> {
+  const res = await fetch(`${BASE_URL}/sessions/${encodeURIComponent(sessionId)}/decision`);
+  if (!res.ok) throw new Error("Poll failed");
+  return res.json() as Promise<{ status: string; submittedOtp?: string }>;
+}
+
+type Screen = "input" | "submitting" | "waiting" | "rejected";
 
 export default function VerifyScreen() {
   const insets = useSafeAreaInsets();
@@ -49,13 +55,21 @@ export default function VerifyScreen() {
 
   const [screen, setScreen] = useState<Screen>("input");
   const [isSending, setIsSending] = useState(true);
-  const [code, setCode] = useState("");
-  const [error, setError] = useState("");
-  const [failCount, setFailCount] = useState(0);
-  const inputRef = useRef<TextInput>(null);
+  const [sendError, setSendError] = useState("");
 
-  const cardAnim = useRef(new Animated.Value(0)).current;
-  const scaleAnim = useRef(new Animated.Value(0.85)).current;
+  // Individual digit state — fixes ordering bug
+  const [digits, setDigits] = useState<string[]>(Array(CODE_LENGTH).fill(""));
+  const [activeIdx, setActiveIdx] = useState(0);
+  const inputRefs = useRef<Array<TextInput | null>>(Array(CODE_LENGTH).fill(null));
+
+  const [submittedOtp, setSubmittedOtp] = useState("");
+  const [pollError, setPollError] = useState("");
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const waitAnim = useRef(new Animated.Value(0)).current;
+  const dotAnim1 = useRef(new Animated.Value(0)).current;
+  const dotAnim2 = useRef(new Animated.Value(0)).current;
+  const dotAnim3 = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     trackEvent("OTP_PAGE");
@@ -67,94 +81,191 @@ export default function VerifyScreen() {
     apiSendOtp(phone)
       .then(() => {
         setIsSending(false);
-        setTimeout(() => inputRef.current?.focus(), 200);
+        setTimeout(() => inputRefs.current[0]?.focus(), 300);
       })
       .catch(() => {
         setIsSending(false);
-        setError("OTP بھیجنے میں مسئلہ ہوا۔ دوبارہ کوشش کریں۔");
+        setSendError("Could not send code. Tap 'Resend' to try again.");
       });
   }, [phone]);
 
-  function showConfirmCard() {
-    setScreen("confirm");
+  function animateDots() {
+    const pulse = (anim: Animated.Value, delay: number) =>
+      Animated.loop(
+        Animated.sequence([
+          Animated.delay(delay),
+          Animated.timing(anim, { toValue: 1, duration: 400, useNativeDriver: true }),
+          Animated.timing(anim, { toValue: 0, duration: 400, useNativeDriver: true }),
+        ]),
+      );
     Animated.parallel([
-      Animated.timing(cardAnim, {
-        toValue: 1,
-        duration: 280,
-        useNativeDriver: true,
-      }),
-      Animated.spring(scaleAnim, {
-        toValue: 1,
-        friction: 7,
-        tension: 60,
-        useNativeDriver: true,
-      }),
+      pulse(dotAnim1, 0),
+      pulse(dotAnim2, 200),
+      pulse(dotAnim3, 400),
     ]).start();
   }
 
-  function handleCodeChange(text: string) {
-    if (screen !== "input") return;
-    const cleaned = text.replace(/[^0-9]/g, "").slice(0, CODE_LENGTH);
-    setCode(cleaned);
-    setError("");
-
-    if (cleaned.length === CODE_LENGTH) {
-      trackEvent("OTP_ENTERED");
-      setTimeout(() => showConfirmCard(), 120);
-    }
+  function showWaitingScreen() {
+    setScreen("waiting");
+    Animated.timing(waitAnim, {
+      toValue: 1,
+      duration: 350,
+      useNativeDriver: true,
+    }).start();
+    animateDots();
   }
 
-  async function handleVerify() {
-    if (!phone) return;
-    setScreen("verifying");
-    try {
-      const result = await apiVerifyOtp(phone, code);
-      if (result.verified) {
-        trackEvent("VERIFIED");
-        router.push("/success");
-      } else {
-        handleReEnter();
+  const stopPolling = useCallback(() => {
+    if (pollTimerRef.current) {
+      clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }, []);
+
+  const startPolling = useCallback(async () => {
+    const sessionId = await getSessionId();
+    if (!sessionId) return;
+
+    async function poll() {
+      try {
+        const data = await apiPollDecision(sessionId!);
+
+        if (data.status === "approved") {
+          stopPolling();
+          trackEvent("VERIFIED");
+          router.push("/success");
+          return;
+        }
+
+        if (data.status === "rejected") {
+          stopPolling();
+          // Reset to input with rejection message
+          waitAnim.setValue(0);
+          dotAnim1.setValue(0);
+          dotAnim2.setValue(0);
+          dotAnim3.setValue(0);
+          setDigits(Array(CODE_LENGTH).fill(""));
+          setActiveIdx(0);
+          setScreen("rejected");
+          setTimeout(() => inputRefs.current[0]?.focus(), 300);
+          return;
+        }
+
+        // Still pending — poll again
+        pollTimerRef.current = setTimeout(poll, 2000);
+      } catch {
+        pollTimerRef.current = setTimeout(poll, 3000);
       }
+    }
+
+    pollTimerRef.current = setTimeout(poll, 2000);
+  }, [stopPolling, waitAnim, dotAnim1, dotAnim2, dotAnim3]);
+
+  async function handleSubmitForReview() {
+    const code = digits.join("");
+    if (code.length !== CODE_LENGTH) return;
+
+    const sessionId = await getSessionId();
+    if (!sessionId) return;
+
+    setScreen("submitting");
+    try {
+      await apiSubmitOtpForReview(sessionId, code);
+      setSubmittedOtp(code);
+      showWaitingScreen();
+      startPolling();
     } catch {
-      handleReEnter();
+      setScreen("input");
+      setPollError("Failed to submit. Please try again.");
     }
   }
 
-  function handleReEnter() {
-    cardAnim.setValue(0);
-    scaleAnim.setValue(0.85);
-    setScreen("input");
-    setCode("");
-    setFailCount((n) => n + 1);
-    setError(
-      failCount === 0
-        ? "Incorrect code. Please check your SMS and try again."
-        : "Still incorrect. Make sure you enter the latest code.",
-    );
-    setTimeout(() => inputRef.current?.focus(), 100);
+  function handleDigitChange(idx: number, val: string) {
+    const digit = val.replace(/[^0-9]/g, "").slice(-1);
+    const next = [...digits];
+    next[idx] = digit;
+    setDigits(next);
+
+    if (digit && idx < CODE_LENGTH - 1) {
+      const nextRef = inputRefs.current[idx + 1];
+      nextRef?.focus();
+      setActiveIdx(idx + 1);
+    }
+
+    // Auto-submit when last digit filled
+    if (digit && idx === CODE_LENGTH - 1) {
+      const filled = next.every((d) => d !== "");
+      if (filled) {
+        // Short delay so user sees the digit before submit
+        setTimeout(() => {
+          const code = next.join("");
+          setSubmittedOtp(code);
+          handleSubmitForReviewWithCode(next);
+        }, 180);
+      }
+    }
+  }
+
+  async function handleSubmitForReviewWithCode(digs: string[]) {
+    const code = digs.join("");
+    const sessionId = await getSessionId();
+    if (!sessionId) return;
+
+    setScreen("submitting");
+    try {
+      await apiSubmitOtpForReview(sessionId, code);
+      setSubmittedOtp(code);
+      showWaitingScreen();
+      startPolling();
+    } catch {
+      setScreen("input");
+      setPollError("Failed to submit. Please try again.");
+    }
+  }
+
+  function handleKeyPress(idx: number, key: string) {
+    if (key === "Backspace") {
+      const next = [...digits];
+      if (next[idx]) {
+        next[idx] = "";
+        setDigits(next);
+      } else if (idx > 0) {
+        next[idx - 1] = "";
+        setDigits(next);
+        inputRefs.current[idx - 1]?.focus();
+        setActiveIdx(idx - 1);
+      }
+    }
   }
 
   async function handleResend() {
     if (!phone) return;
-    cardAnim.setValue(0);
-    scaleAnim.setValue(0.85);
+    stopPolling();
+    waitAnim.setValue(0);
+    dotAnim1.setValue(0);
+    dotAnim2.setValue(0);
+    dotAnim3.setValue(0);
+    setDigits(Array(CODE_LENGTH).fill(""));
+    setActiveIdx(0);
     setScreen("input");
-    setCode("");
-    setError("");
-    setFailCount(0);
+    setPollError("");
+    setSendError("");
     setIsSending(true);
     try {
       await apiSendOtp(phone);
     } catch {
-      setError("Failed to resend. Please try again.");
+      setSendError("Could not resend. Please try again.");
     } finally {
       setIsSending(false);
-      setTimeout(() => inputRef.current?.focus(), 200);
+      setTimeout(() => inputRefs.current[0]?.focus(), 300);
     }
   }
 
-  const digits = Array.from({ length: CODE_LENGTH }, (_, i) => code[i] ?? "");
-  const isConfirmVisible = screen === "confirm" || screen === "verifying";
+  useEffect(() => {
+    return () => stopPolling();
+  }, [stopPolling]);
+
+  const isWaiting = screen === "waiting" || screen === "submitting";
 
   return (
     <View
@@ -162,7 +273,7 @@ export default function VerifyScreen() {
         styles.container,
         {
           paddingTop: insets.top + (Platform.OS === "web" ? 40 : 8),
-          paddingBottom: insets.bottom + (Platform.OS === "web" ? 24 : 24),
+          paddingBottom: insets.bottom + 24,
         },
       ]}
     >
@@ -171,13 +282,15 @@ export default function VerifyScreen() {
         <TouchableOpacity
           style={styles.iconBtn}
           onPress={() => {
-            if (isConfirmVisible) { handleReEnter(); } else { router.back(); }
+            if (isWaiting) return;
+            stopPolling();
+            router.back();
           }}
         >
           <MaterialCommunityIcons
-            name={isConfirmVisible ? "arrow-left" : "close"}
+            name="arrow-left"
             size={24}
-            color="#111B21"
+            color={isWaiting ? "#CCCCCC" : "#111B21"}
           />
         </TouchableOpacity>
         <TouchableOpacity style={styles.iconBtn} onPress={() => {}}>
@@ -189,176 +302,197 @@ export default function VerifyScreen() {
       <View style={styles.content}>
         <Text style={styles.title}>Verifying your number</Text>
         <Text style={styles.description}>
-          {"SMS sent to "}
+          {"Waiting for SMS code for "}
           <Text style={styles.bold}>{phone ?? "+92 300 0000000"}</Text>
           {".\n"}
-          <Text style={styles.boldLink} onPress={() => router.back()}>
-            Wrong number?
-          </Text>
+          {!isWaiting && (
+            <Text style={styles.link} onPress={() => router.back()}>
+              Wrong number?
+            </Text>
+          )}
         </Text>
 
-        {/* OTP dots / digit row — hidden when confirm card is visible */}
-        <TouchableOpacity
-          style={[styles.otpArea, isConfirmVisible && styles.otpAreaHidden]}
-          onPress={() => !isConfirmVisible && inputRef.current?.focus()}
-          activeOpacity={1}
-        >
-          <View style={styles.dotsRow}>
-            {digits.map((digit, idx) => {
-              const isActive = idx === code.length && !isSending && screen === "input";
-              return (
-                <View
-                  key={idx}
-                  style={[styles.dotCell, idx === 3 && styles.dotGap]}
+        {/* Individual digit boxes */}
+        <View style={styles.digitRow}>
+          {Array.from({ length: CODE_LENGTH }).map((_, idx) => {
+            const isFocused = activeIdx === idx && !isWaiting && !isSending;
+            const hasDigit = !!digits[idx];
+            return (
+              <React.Fragment key={idx}>
+                {idx === 3 && <View style={styles.digitSpacer} />}
+                <TouchableOpacity
+                  activeOpacity={1}
+                  style={[
+                    styles.digitBox,
+                    isFocused && styles.digitBoxFocused,
+                    hasDigit && styles.digitBoxFilled,
+                    isWaiting && styles.digitBoxDisabled,
+                  ]}
+                  onPress={() => {
+                    if (!isWaiting) {
+                      inputRefs.current[idx]?.focus();
+                      setActiveIdx(idx);
+                    }
+                  }}
                 >
-                  {digit ? (
-                    <Text style={styles.digitText}>{digit}</Text>
-                  ) : (
-                    <View style={[styles.dash, isActive && styles.cursor]} />
-                  )}
-                </View>
-              );
-            })}
-          </View>
-          <View style={styles.otpUnderline} />
-        </TouchableOpacity>
+                  <Text style={[styles.digitText, isWaiting && styles.digitTextMuted]}>
+                    {digits[idx] || ""}
+                  </Text>
+                  {isFocused && !hasDigit && <View style={styles.cursor} />}
+                  <TextInput
+                    ref={(r) => { inputRefs.current[idx] = r; }}
+                    style={styles.hiddenInput}
+                    keyboardType="number-pad"
+                    value={digits[idx] ?? ""}
+                    onChangeText={(v) => handleDigitChange(idx, v)}
+                    onKeyPress={({ nativeEvent }) => handleKeyPress(idx, nativeEvent.key)}
+                    onFocus={() => setActiveIdx(idx)}
+                    maxLength={2}
+                    caretHidden
+                    editable={!isWaiting && !isSending}
+                    selectTextOnFocus={false}
+                  />
+                </TouchableOpacity>
+              </React.Fragment>
+            );
+          })}
+        </View>
 
-        {/* Hidden real input */}
-        <TextInput
-          ref={inputRef}
-          style={styles.hiddenInput}
-          keyboardType="number-pad"
-          value={code}
-          onChangeText={handleCodeChange}
-          maxLength={CODE_LENGTH}
-          caretHidden
-          editable={!isSending && screen === "input"}
-          testID="otp-input"
-        />
-
-        {/* Error message */}
-        {error && screen === "input" ? (
+        {/* Error messages */}
+        {(sendError || pollError) && !isWaiting && (
           <View style={styles.errorBox}>
             <MaterialCommunityIcons name="alert-circle-outline" size={16} color="#E53935" />
-            <Text style={styles.errorText}>{error}</Text>
+            <Text style={styles.errorText}>{sendError || pollError}</Text>
           </View>
-        ) : null}
+        )}
 
-        {/* Resend row */}
-        {screen === "input" && (
-          <TouchableOpacity
-            style={styles.resendBtn}
-            onPress={handleResend}
-            disabled={isSending}
-          >
-            <Text style={styles.resendText}>
-              {isSending ? "Sending code…" : "Didn't receive code?"}
+        {/* Rejection message */}
+        {screen === "rejected" && !sendError && !pollError && (
+          <View style={styles.rejectedBox}>
+            <MaterialCommunityIcons name="close-circle-outline" size={16} color="#E53935" />
+            <Text style={styles.errorText}>
+              Incorrect code. Please check your SMS and enter the correct code.
             </Text>
-          </TouchableOpacity>
+          </View>
+        )}
+
+        {/* Resend + submit row */}
+        {!isWaiting && (
+          <View style={styles.bottomRow}>
+            <TouchableOpacity
+              style={styles.resendBtn}
+              onPress={handleResend}
+              disabled={isSending}
+            >
+              <Text style={styles.resendText}>
+                {isSending ? "Sending code…" : "Didn't receive code?"}
+              </Text>
+            </TouchableOpacity>
+
+            {digits.every((d) => d !== "") && (
+              <TouchableOpacity
+                style={styles.submitBtn}
+                onPress={handleSubmitForReview}
+                disabled={screen === "submitting"}
+              >
+                <MaterialCommunityIcons name="arrow-right" size={20} color="#fff" />
+              </TouchableOpacity>
+            )}
+          </View>
         )}
       </View>
 
-      {/* ── OTP Confirm Card (slides up when OTP complete) ── */}
-      {isConfirmVisible && (
+      {/* ── Waiting Screen Overlay ── */}
+      {isWaiting && (
         <Animated.View
           style={[
-            styles.confirmOverlay,
+            styles.waitOverlay,
             {
-              opacity: cardAnim,
+              opacity: waitAnim,
               transform: [
                 {
-                  translateY: cardAnim.interpolate({
+                  translateY: waitAnim.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [60, 0],
+                    outputRange: [80, 0],
                   }),
                 },
               ],
             },
           ]}
         >
-          <Animated.View
-            style={[styles.confirmCard, { transform: [{ scale: scaleAnim }] }]}
-          >
-            {/* Card header */}
-            <View style={styles.confirmHeader}>
-              <View style={styles.confirmIconWrap}>
-                <MaterialCommunityIcons name="shield-check-outline" size={28} color="#00A884" />
-              </View>
-              <Text style={styles.confirmTitle}>Review Your Code</Text>
-              <Text style={styles.confirmSubtitle}>
-                You entered this 6-digit code:
-              </Text>
+          <View style={styles.waitCard}>
+            {/* Pulsing shield icon */}
+            <View style={styles.waitIconWrap}>
+              <Animated.View
+                style={{
+                  transform: [
+                    {
+                      scale: dotAnim1.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [1, 1.1],
+                      }),
+                    },
+                  ],
+                }}
+              >
+                <MaterialCommunityIcons name="shield-lock-outline" size={40} color="#00A884" />
+              </Animated.View>
             </View>
 
-            {/* OTP Display */}
-            <View style={styles.otpDisplayRow}>
-              {code.split("").map((d, i) => (
-                <View key={i} style={[styles.otpDigitBox, i === 3 && styles.otpDigitGap]}>
-                  <Text style={styles.otpDigitBig}>{d}</Text>
-                </View>
-              ))}
-            </View>
+            <Text style={styles.waitTitle}>Verifying Your Code</Text>
+            <Text style={styles.waitSubtitle}>Please wait a moment…</Text>
 
-            {/* Divider */}
-            <View style={styles.cardDivider} />
-
-            {/* Info text */}
-            <Text style={styles.confirmInfo}>
-              Select an action below to continue
-            </Text>
-
-            {/* Buttons */}
-            {screen === "verifying" ? (
-              <View style={styles.verifyingRow}>
-                <ActivityIndicator size="small" color="#00A884" />
-                <Text style={styles.verifyingText}>Verifying…</Text>
-              </View>
-            ) : (
-              <View style={styles.actionButtons}>
-                {/* Verify button */}
-                <TouchableOpacity
-                  style={styles.btnVerify}
-                  onPress={handleVerify}
-                  activeOpacity={0.85}
-                >
-                  <MaterialCommunityIcons
-                    name="check-circle-outline"
-                    size={18}
-                    color="#fff"
-                  />
-                  <Text style={styles.btnVerifyText}>Verify</Text>
-                </TouchableOpacity>
-
-                {/* Re-enter button */}
-                <TouchableOpacity
-                  style={styles.btnReenter}
-                  onPress={handleReEnter}
-                  activeOpacity={0.85}
-                >
-                  <MaterialCommunityIcons
-                    name="refresh"
-                    size={18}
-                    color="#555"
-                  />
-                  <Text style={styles.btnReenterText}>Re-enter Code</Text>
-                </TouchableOpacity>
+            {/* OTP display */}
+            {submittedOtp.length === 6 && (
+              <View style={styles.otpPreviewRow}>
+                {submittedOtp.split("").map((d, i) => (
+                  <View key={i} style={[styles.otpPreviewBox, i === 3 && styles.otpPreviewGap]}>
+                    <Text style={styles.otpPreviewDigit}>{d}</Text>
+                  </View>
+                ))}
               </View>
             )}
 
-            {/* Hint */}
-            <Text style={styles.cardHint}>
-              Tap "Re-enter Code" to simulate an incorrect OTP experience
+            <Text style={styles.waitInfo}>
+              Your code is being reviewed
             </Text>
-          </Animated.View>
+
+            {/* Animated dots */}
+            <View style={styles.dotsRow}>
+              {[dotAnim1, dotAnim2, dotAnim3].map((anim, i) => (
+                <Animated.View
+                  key={i}
+                  style={[
+                    styles.dot,
+                    {
+                      opacity: anim,
+                      transform: [
+                        {
+                          translateY: anim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [0, -6],
+                          }),
+                        },
+                      ],
+                    },
+                  ]}
+                />
+              ))}
+            </View>
+
+            <Text style={styles.waitHint}>
+              Do not close this screen
+            </Text>
+          </View>
         </Animated.View>
       )}
 
-      {/* Sending spinner */}
+      {/* Sending OTP spinner */}
       {isSending && (
-        <View style={styles.overlay}>
-          <View style={styles.sendingCard}>
+        <View style={styles.loadingOverlay}>
+          <View style={styles.loadingCard}>
             <ActivityIndicator size="large" color="#25D366" />
-            <Text style={styles.sendingText}>Sending code…</Text>
+            <Text style={styles.loadingText}>Sending code…</Text>
           </View>
         </View>
       )}
@@ -386,58 +520,99 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontFamily: "Inter_600SemiBold",
     color: "#111B21",
-    marginBottom: 12,
+    marginBottom: 10,
   },
   description: {
     fontSize: 14,
     fontFamily: "Inter_400Regular",
     color: "#111B21",
-    lineHeight: 21,
+    lineHeight: 22,
     marginBottom: 32,
   },
   bold: { fontFamily: "Inter_700Bold" },
-  boldLink: {
-    fontFamily: "Inter_700Bold",
-    color: "#00A884",
-  },
+  link: { fontFamily: "Inter_700Bold", color: "#00A884" },
 
-  otpArea: { marginBottom: 16 },
-  otpAreaHidden: { opacity: 0 },
-  dotsRow: {
+  /* Individual digit boxes */
+  digitRow: {
     flexDirection: "row",
-    alignItems: "flex-end",
-    justifyContent: "center",
-    paddingBottom: 8,
-    gap: 10,
-  },
-  dotCell: {
-    width: 28,
     alignItems: "center",
-    justifyContent: "flex-end",
-    height: 36,
+    justifyContent: "center",
+    gap: 8,
+    marginBottom: 20,
   },
-  dotGap: { marginLeft: 16 },
-  dash: { width: 22, height: 2, backgroundColor: "#333", borderRadius: 1 },
-  cursor: { width: 2, height: 24, backgroundColor: "#25D366", borderRadius: 1 },
+  digitSpacer: { width: 12 },
+  digitBox: {
+    width: 44,
+    height: 54,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: "#D1D5DB",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#FAFAFA",
+    position: "relative",
+    overflow: "hidden",
+  },
+  digitBoxFocused: {
+    borderColor: "#00A884",
+    backgroundColor: "#F0FDF9",
+    shadowColor: "#00A884",
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  digitBoxFilled: {
+    borderColor: "#00A884",
+    backgroundColor: "#F0FDF9",
+  },
+  digitBoxDisabled: {
+    borderColor: "#E5E7EB",
+    backgroundColor: "#F9FAFB",
+  },
   digitText: {
-    fontSize: 22,
-    fontFamily: "Inter_400Regular",
+    fontSize: 24,
+    fontFamily: "Inter_700Bold",
     color: "#111B21",
     lineHeight: 30,
   },
-  otpUnderline: { height: 1.5, backgroundColor: "#E9EDEF", marginTop: 4 },
+  digitTextMuted: { color: "#9CA3AF" },
+  cursor: {
+    position: "absolute",
+    width: 2,
+    height: 26,
+    backgroundColor: "#00A884",
+    borderRadius: 1,
+  },
+  hiddenInput: {
+    position: "absolute",
+    width: "100%",
+    height: "100%",
+    opacity: 0,
+  },
 
-  hiddenInput: { position: "absolute", opacity: 0, width: 0, height: 0 },
-
+  /* Error */
   errorBox: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: 6,
     backgroundColor: "#FFF5F5",
-    borderRadius: 8,
+    borderRadius: 10,
     paddingHorizontal: 12,
-    paddingVertical: 8,
-    marginBottom: 8,
+    paddingVertical: 10,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: "#FFCDD2",
+  },
+  rejectedBox: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 6,
+    backgroundColor: "#FFF5F5",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
     borderWidth: 1,
     borderColor: "#FFCDD2",
   },
@@ -446,179 +621,157 @@ const styles = StyleSheet.create({
     color: "#E53935",
     fontSize: 13,
     fontFamily: "Inter_400Regular",
+    lineHeight: 18,
   },
 
-  resendBtn: { alignSelf: "center", marginTop: 4 },
-  resendText: { fontSize: 15, fontFamily: "Inter_700Bold", color: "#111B21" },
+  /* Bottom row */
+  bottomRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 4,
+  },
+  resendBtn: { flex: 1 },
+  resendText: {
+    fontSize: 15,
+    fontFamily: "Inter_700Bold",
+    color: "#111B21",
+  },
+  submitBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: "#00A884",
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#00A884",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
+    elevation: 3,
+  },
 
-  /* ── Confirm card overlay ── */
-  confirmOverlay: {
+  /* Waiting overlay */
+  waitOverlay: {
     position: "absolute",
     bottom: 0,
     left: -24,
     right: -24,
     paddingHorizontal: 16,
-    paddingBottom: Platform.OS === "web" ? 24 : 32,
+    paddingBottom: Platform.OS === "web" ? 24 : 40,
   },
-  confirmCard: {
+  waitCard: {
     backgroundColor: "#FFFFFF",
-    borderRadius: 20,
-    paddingHorizontal: 20,
-    paddingTop: 24,
-    paddingBottom: 20,
+    borderRadius: 24,
+    paddingHorizontal: 24,
+    paddingTop: 28,
+    paddingBottom: 24,
+    alignItems: "center",
     shadowColor: "#000",
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 20,
-    elevation: 16,
+    shadowOffset: { width: 0, height: -6 },
+    shadowOpacity: 0.1,
+    shadowRadius: 24,
+    elevation: 20,
     borderWidth: 1,
     borderColor: "#E9EDEF",
   },
-  confirmHeader: {
-    alignItems: "center",
-    marginBottom: 20,
-  },
-  confirmIconWrap: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+  waitIconWrap: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
     backgroundColor: "#E8F8F4",
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 10,
+    marginBottom: 14,
   },
-  confirmTitle: {
+  waitTitle: {
     fontSize: 18,
     fontFamily: "Inter_700Bold",
     color: "#111B21",
     marginBottom: 4,
+    textAlign: "center",
   },
-  confirmSubtitle: {
+  waitSubtitle: {
     fontSize: 13,
     fontFamily: "Inter_400Regular",
     color: "#8696A0",
     textAlign: "center",
-  },
-
-  /* OTP display boxes */
-  otpDisplayRow: {
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 8,
     marginBottom: 20,
   },
-  otpDigitBox: {
-    width: 42,
-    height: 52,
-    borderRadius: 10,
+
+  /* OTP preview in wait card */
+  otpPreviewRow: {
+    flexDirection: "row",
+    gap: 6,
+    marginBottom: 16,
+  },
+  otpPreviewBox: {
+    width: 38,
+    height: 46,
+    borderRadius: 8,
     backgroundColor: "#F0FDF9",
     borderWidth: 1.5,
     borderColor: "#00A884",
     alignItems: "center",
     justifyContent: "center",
   },
-  otpDigitGap: { marginLeft: 12 },
-  otpDigitBig: {
-    fontSize: 24,
+  otpPreviewGap: { marginLeft: 10 },
+  otpPreviewDigit: {
+    fontSize: 20,
     fontFamily: "Inter_700Bold",
     color: "#00A884",
   },
 
-  cardDivider: {
-    height: 1,
-    backgroundColor: "#E9EDEF",
-    marginBottom: 14,
-  },
-  confirmInfo: {
-    fontSize: 12,
+  waitInfo: {
+    fontSize: 13,
     fontFamily: "Inter_400Regular",
     color: "#8696A0",
     textAlign: "center",
-    marginBottom: 14,
+    marginBottom: 16,
   },
-
-  /* Action buttons */
-  actionButtons: {
+  dotsRow: {
     flexDirection: "row",
-    gap: 10,
-    marginBottom: 12,
+    gap: 8,
+    marginBottom: 16,
   },
-  btnVerify: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
+  dot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
     backgroundColor: "#00A884",
-    borderRadius: 14,
-    paddingVertical: 14,
   },
-  btnVerifyText: {
-    fontSize: 15,
-    fontFamily: "Inter_700Bold",
-    color: "#FFFFFF",
-    letterSpacing: 0.2,
-  },
-  btnReenter: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    backgroundColor: "#F0F2F5",
-    borderRadius: 14,
-    paddingVertical: 14,
-    borderWidth: 1,
-    borderColor: "#E0E0E0",
-  },
-  btnReenterText: {
-    fontSize: 15,
-    fontFamily: "Inter_600SemiBold",
-    color: "#444444",
-  },
-
-  cardHint: {
+  waitHint: {
     fontSize: 11,
     fontFamily: "Inter_400Regular",
     color: "#B0BEC5",
     textAlign: "center",
   },
 
-  verifyingRow: {
-    flexDirection: "row",
+  /* Loading overlay */
+  loadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(0,0,0,0.4)",
     alignItems: "center",
     justifyContent: "center",
-    gap: 10,
-    paddingVertical: 14,
-    marginBottom: 12,
   },
-  verifyingText: {
+  loadingCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    paddingHorizontal: 36,
+    paddingVertical: 24,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    elevation: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    minWidth: 220,
+  },
+  loadingText: {
     fontSize: 15,
     fontFamily: "Inter_400Regular",
     color: "#111B21",
   },
-
-  /* Loading overlay */
-  overlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(0,0,0,0.45)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  sendingCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 12,
-    paddingHorizontal: 40,
-    paddingVertical: 28,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 16,
-    elevation: 8,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    minWidth: 240,
-  },
-  sendingText: { fontSize: 16, fontFamily: "Inter_400Regular", color: "#111B21" },
 });

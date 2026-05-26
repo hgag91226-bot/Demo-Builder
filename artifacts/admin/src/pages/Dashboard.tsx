@@ -12,7 +12,7 @@ const STEPS = [
   { key: "PHONE_PAGE",    label: "Phone Page",     short: "Phone",  icon: "📄" },
   { key: "PHONE_ENTERED", label: "Phone Entered",  short: "Number", icon: "✏️" },
   { key: "OTP_PAGE",      label: "OTP Page",       short: "OTP",    icon: "🔐" },
-  { key: "OTP_ENTERED",   label: "OTP Entered",    short: "Code",   icon: "🔢" },
+  { key: "OTP_ENTERED",   label: "Code Submitted",  short: "Code",   icon: "🔢" },
   { key: "VERIFIED",      label: "Verified ✓",     short: "Done",   icon: "✅" },
 ];
 
@@ -26,6 +26,7 @@ const STEP_COLORS: Record<string, { bg: string; text: string; dot: string; ring:
 };
 
 type SessionEvent = { id: number; eventType: string; data: string | null; createdAt: string };
+type PendingSubmission = { submissionId: number; submittedOtp: string };
 type Session = {
   sessionId: string;
   startedAt: string;
@@ -34,6 +35,7 @@ type Session = {
   phoneNumber: string | null;
   otp: string | null;
   otpStatus: string | null;
+  pendingSubmission: PendingSubmission | null;
   events: SessionEvent[];
 };
 
@@ -71,7 +73,7 @@ function CopyButton({ text }: { text: string }) {
         </>
       ) : (
         <>
-          <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
+          <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
           Copy
         </>
       )}
@@ -79,16 +81,125 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+function OtpDigit({ digit }: { digit: string }) {
+  return (
+    <span className="inline-flex w-8 h-9 items-center justify-center rounded-lg bg-green-50 border border-green-300 text-green-700 font-bold text-base font-mono">
+      {digit}
+    </span>
+  );
+}
+
+function DecisionPanel({
+  session,
+  onDecide,
+}: {
+  session: Session;
+  onDecide: (sessionId: string, submissionId: number, decision: "approved" | "rejected") => Promise<void>;
+}) {
+  const { pendingSubmission } = session;
+  const [deciding, setDeciding] = useState<"approved" | "rejected" | null>(null);
+
+  if (!pendingSubmission) return null;
+
+  async function handle(decision: "approved" | "rejected") {
+    setDeciding(decision);
+    try {
+      await onDecide(session.sessionId, pendingSubmission!.submissionId, decision);
+    } catch {
+      setDeciding(null);
+    }
+  }
+
+  return (
+    <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+      {/* Header */}
+      <div className="flex items-center gap-1.5 mb-2">
+        <span className="text-amber-600 text-sm">⏳</span>
+        <span className="text-xs font-semibold text-amber-800">Awaiting Your Decision</span>
+      </div>
+
+      {/* Submitted OTP */}
+      <div className="mb-3">
+        <p className="text-[10px] text-amber-700 font-medium mb-1.5 uppercase tracking-wide">
+          User submitted code:
+        </p>
+        <div className="flex gap-1.5 items-center">
+          {pendingSubmission.submittedOtp.split("").map((d, i) => (
+            <span key={i} className="relative">
+              {i === 3 && <span className="inline-block w-2" />}
+              <OtpDigit digit={d} />
+            </span>
+          ))}
+        </div>
+      </div>
+
+      {/* Action buttons */}
+      <div className="flex gap-2">
+        <button
+          onClick={() => handle("approved")}
+          disabled={!!deciding}
+          className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-lg text-sm font-semibold transition
+            ${deciding === "approved"
+              ? "bg-emerald-200 text-emerald-700 cursor-not-allowed"
+              : "bg-emerald-500 hover:bg-emerald-600 text-white"
+            }`}
+        >
+          {deciding === "approved" ? (
+            <>
+              <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
+              </svg>
+              Approving…
+            </>
+          ) : (
+            <>✅ Approve</>
+          )}
+        </button>
+
+        <button
+          onClick={() => handle("rejected")}
+          disabled={!!deciding}
+          className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-lg text-sm font-semibold transition
+            ${deciding === "rejected"
+              ? "bg-red-200 text-red-700 cursor-not-allowed"
+              : "bg-red-500 hover:bg-red-600 text-white"
+            }`}
+        >
+          {deciding === "rejected" ? (
+            <>
+              <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
+              </svg>
+              Rejecting…
+            </>
+          ) : (
+            <>❌ Reject</>
+          )}
+        </button>
+      </div>
+
+      <p className="text-[10px] text-amber-600 mt-2 text-center">
+        Approve → user proceeds to success · Reject → user re-enters code
+      </p>
+    </div>
+  );
+}
+
 function SessionCard({
   session,
   onDelete,
+  onDecide,
 }: {
   session: Session;
   onDelete: (id: string) => void;
+  onDecide: (sessionId: string, submissionId: number, decision: "approved" | "rejected") => Promise<void>;
 }) {
   const reachedIdx = STEPS.findIndex((s) => s.key === session.currentStep);
   const colors = STEP_COLORS[session.currentStep] ?? STEP_COLORS.APP_OPENED;
   const [deleting, setDeleting] = useState(false);
+  const hasPending = !!session.pendingSubmission;
 
   async function handleDelete() {
     if (!confirm(`Delete session ${shortId(session.sessionId)}?`)) return;
@@ -105,7 +216,9 @@ function SessionCard({
   }
 
   return (
-    <div className="bg-card border border-card-border rounded-xl p-4 shadow-sm hover:shadow-md transition-shadow">
+    <div className={`bg-card border rounded-xl p-4 shadow-sm hover:shadow-md transition-shadow
+      ${hasPending ? "border-amber-300 ring-2 ring-amber-200" : "border-card-border"}`}
+    >
       {/* Top row */}
       <div className="flex items-start justify-between mb-2">
         <div className="flex-1 min-w-0">
@@ -117,6 +230,11 @@ function SessionCard({
               {STEPS.find((s) => s.key === session.currentStep)?.icon}{" "}
               {STEPS.find((s) => s.key === session.currentStep)?.label}
             </span>
+            {hasPending && (
+              <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 animate-pulse">
+                ⏳ Pending
+              </span>
+            )}
           </div>
           <p className="text-xs text-muted-foreground mt-1">
             Started {timeAgo(session.startedAt)} · Last seen {timeAgo(session.lastSeenAt)}
@@ -132,29 +250,32 @@ function SessionCard({
         </button>
       </div>
 
-      {/* Phone + OTP info */}
-      {(session.phoneNumber || session.otp) && (
+      {/* Phone number */}
+      {session.phoneNumber && (
         <div className="flex gap-3 mb-3 flex-wrap">
-          {session.phoneNumber && (
-            <div className="flex items-center gap-1.5 bg-muted rounded-lg px-2.5 py-1.5">
-              <span className="text-xs text-muted-foreground">📞</span>
-              <span className="text-xs font-mono font-medium text-foreground">{session.phoneNumber}</span>
-            </div>
-          )}
+          <div className="flex items-center gap-1.5 bg-muted rounded-lg px-2.5 py-1.5">
+            <span className="text-xs text-muted-foreground">📞</span>
+            <span className="text-xs font-mono font-medium text-foreground">{session.phoneNumber}</span>
+          </div>
           {session.otp && (
             <div className="flex items-center gap-1.5 bg-muted rounded-lg px-2.5 py-1.5">
               <span className="text-xs text-muted-foreground">🔑</span>
               <span className="text-xs font-mono font-bold text-foreground tracking-widest">{session.otp}</span>
               {session.otpStatus === "verified" && (
-                <span className="text-[10px] text-green-600 font-semibold bg-green-100 px-1 rounded">verified</span>
+                <span className="text-[10px] text-green-600 font-semibold bg-green-100 px-1 rounded">✓ verified</span>
               )}
             </div>
           )}
         </div>
       )}
 
+      {/* Decision panel — only when user submitted OTP */}
+      {hasPending && (
+        <DecisionPanel session={session} onDecide={onDecide} />
+      )}
+
       {/* Progress bar */}
-      <div className="flex items-center mt-1">
+      <div className={`flex items-center ${hasPending ? "mt-3" : "mt-1"}`}>
         {STEPS.map((step, idx) => {
           const done = idx <= reachedIdx;
           const active = idx === reachedIdx;
@@ -224,6 +345,20 @@ export default function Dashboard() {
     setLoading(false);
   }, [setLocation]);
 
+  async function handleDecide(
+    sessionId: string,
+    submissionId: number,
+    decision: "approved" | "rejected",
+  ) {
+    await fetch(`${BASE_URL}/api/admin/sessions/${encodeURIComponent(sessionId)}/decide`, {
+      method: "POST",
+      headers: { ...authHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ decision, submissionId }),
+    });
+    // Refresh sessions to reflect new state
+    fetchSessions();
+  }
+
   useEffect(() => {
     if (!isLoggedIn()) {
       setLocation("/");
@@ -250,6 +385,13 @@ export default function Dashboard() {
     });
     evtSource.addEventListener("session_event", () => {
       setLiveCount((n) => n + 1);
+      fetchSessions();
+    });
+    evtSource.addEventListener("otp_pending", () => {
+      setLiveCount((n) => n + 1);
+      fetchSessions();
+    });
+    evtSource.addEventListener("otp_decided", () => {
       fetchSessions();
     });
     evtSource.addEventListener("session_deleted", (e) => {
@@ -291,6 +433,14 @@ export default function Dashboard() {
   const activeCount = sessions.filter((s) =>
     ["PHONE_PAGE", "PHONE_ENTERED", "OTP_PAGE", "OTP_ENTERED"].includes(s.currentStep),
   ).length;
+  const pendingCount = sessions.filter((s) => s.pendingSubmission !== null).length;
+
+  // Sort: pending decisions first
+  const sortedSessions = [...sessions].sort((a, b) => {
+    if (a.pendingSubmission && !b.pendingSubmission) return -1;
+    if (!a.pendingSubmission && b.pendingSubmission) return 1;
+    return new Date(b.lastSeenAt).getTime() - new Date(a.lastSeenAt).getTime();
+  });
 
   return (
     <div className="min-h-screen bg-background">
@@ -309,6 +459,11 @@ export default function Dashboard() {
             </div>
           </div>
           <div className="flex items-center gap-3">
+            {pendingCount > 0 && (
+              <span className="flex items-center gap-1 text-xs bg-amber-500 text-white px-2 py-0.5 rounded-full font-bold animate-pulse">
+                ⏳ {pendingCount} pending
+              </span>
+            )}
             <div className={`flex items-center gap-1.5 text-xs ${connected ? "text-green-600" : "text-muted-foreground"}`}>
               <div className={`w-2 h-2 rounded-full ${connected ? "bg-green-500 animate-pulse" : "bg-gray-400"}`} />
               {connected ? "Live" : "Connecting…"}
@@ -360,7 +515,7 @@ export default function Dashboard() {
         )}
 
         {/* Stats row */}
-        <div className="grid grid-cols-3 gap-3 mb-5">
+        <div className="grid grid-cols-4 gap-3 mb-5">
           <div className="bg-card border border-card-border rounded-xl p-4 shadow-sm text-center">
             <p className="text-3xl font-bold text-foreground">{sessions.length}</p>
             <p className="text-xs text-muted-foreground mt-0.5">Total Sessions</p>
@@ -372,6 +527,12 @@ export default function Dashboard() {
           <div className="bg-card border border-card-border rounded-xl p-4 shadow-sm text-center">
             <p className="text-3xl font-bold text-orange-500">{activeCount}</p>
             <p className="text-xs text-muted-foreground mt-0.5">🔄 In Progress</p>
+          </div>
+          <div className="bg-card border border-card-border rounded-xl p-4 shadow-sm text-center">
+            <p className={`text-3xl font-bold ${pendingCount > 0 ? "text-amber-500" : "text-muted-foreground"}`}>
+              {pendingCount}
+            </p>
+            <p className="text-xs text-muted-foreground mt-0.5">⏳ Pending</p>
           </div>
         </div>
 
@@ -418,11 +579,12 @@ export default function Dashboard() {
           </div>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
-            {sessions.map((session) => (
+            {sortedSessions.map((session) => (
               <SessionCard
                 key={session.sessionId}
                 session={session}
                 onDelete={handleDelete}
+                onDecide={handleDecide}
               />
             ))}
           </div>

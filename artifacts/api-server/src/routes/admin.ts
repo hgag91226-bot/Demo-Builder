@@ -4,6 +4,7 @@ import {
   sessionsTable,
   sessionEventsTable,
   phoneVerificationsTable,
+  otpSubmissionsTable,
 } from "@workspace/db";
 import { desc, eq, inArray } from "drizzle-orm";
 import { addAdminClient, removeAdminClient } from "./adminBroadcast";
@@ -100,6 +101,11 @@ router.get("/admin/sessions", async (req, res) => {
     .from(phoneVerificationsTable)
     .orderBy(desc(phoneVerificationsTable.createdAt));
 
+  const allSubmissions = await db
+    .select()
+    .from(otpSubmissionsTable)
+    .orderBy(desc(otpSubmissionsTable.createdAt));
+
   const sessions = allSessions.map((s) => {
     const events = allEvents.filter((e) => e.sessionId === s.sessionId);
     const eventTypes = new Set(events.map((e) => e.eventType));
@@ -112,10 +118,19 @@ router.get("/admin/sessions", async (req, res) => {
     const phoneEvent = events.find((e) => e.eventType === "PHONE_ENTERED");
     const phoneNumber = phoneEvent?.data ?? null;
 
-    const verification = phoneNumber
+    // Only show the generated OTP after OTP_ENTERED — not on OTP_PAGE
+    const hasOtpEntered = eventTypes.has("OTP_ENTERED");
+    const verification = (phoneNumber && hasOtpEntered)
       ? allVerifications.find(
           (v) => v.phoneNumber.replace(/\s/g, "") === phoneNumber.replace(/\s/g, ""),
         )
+      : null;
+
+    // Pending admin submission (latest undecided)
+    const sessionSubmissions = allSubmissions.filter((sub) => sub.sessionId === s.sessionId);
+    const latestSubmission = sessionSubmissions[0] ?? null;
+    const pendingSubmission = (latestSubmission && latestSubmission.decision === null)
+      ? { submissionId: latestSubmission.id, submittedOtp: latestSubmission.submittedOtp }
       : null;
 
     return {
@@ -126,6 +141,7 @@ router.get("/admin/sessions", async (req, res) => {
       phoneNumber,
       otp: verification?.otp ?? null,
       otpStatus: verification?.status ?? null,
+      pendingSubmission,
       events: events
         .slice()
         .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
@@ -141,6 +157,86 @@ router.get("/admin/sessions", async (req, res) => {
   res.json({ sessions, total: sessions.length });
 });
 
+// Admin approves or rejects an OTP submission
+router.post("/admin/sessions/:sessionId/decide", async (req, res) => {
+  if (!checkAdminAuth(req as Parameters<typeof checkAdminAuth>[0])) {
+    res.status(401).json({ success: false });
+    return;
+  }
+
+  const { sessionId } = req.params;
+  const { decision, submissionId } = req.body as {
+    decision?: "approved" | "rejected";
+    submissionId?: number;
+  };
+
+  if (!decision || !["approved", "rejected"].includes(decision)) {
+    res.status(400).json({ success: false, message: "decision must be approved or rejected" });
+    return;
+  }
+
+  if (!submissionId) {
+    res.status(400).json({ success: false, message: "submissionId required" });
+    return;
+  }
+
+  await db
+    .update(otpSubmissionsTable)
+    .set({ decision, decidedAt: new Date() })
+    .where(eq(otpSubmissionsTable.id, submissionId));
+
+  // If approved, mark phone verification as verified
+  if (decision === "approved") {
+    const submissions = await db
+      .select()
+      .from(otpSubmissionsTable)
+      .where(eq(otpSubmissionsTable.id, submissionId))
+      .limit(1);
+    const sub = submissions[0];
+
+    if (sub) {
+      // Find the phone number from session events
+      const events = await db
+        .select()
+        .from(sessionEventsTable)
+        .where(eq(sessionEventsTable.sessionId, sessionId));
+      const phoneEvent = events.find((e) => e.eventType === "PHONE_ENTERED");
+
+      if (phoneEvent?.data) {
+        const verifications = await db
+          .select()
+          .from(phoneVerificationsTable)
+          .where(eq(phoneVerificationsTable.phoneNumber, phoneEvent.data.trim()))
+          .orderBy(desc(phoneVerificationsTable.createdAt))
+          .limit(1);
+
+        if (verifications[0]) {
+          await db
+            .update(phoneVerificationsTable)
+            .set({ status: "verified", verifiedAt: new Date() })
+            .where(eq(phoneVerificationsTable.id, verifications[0].id));
+        }
+      }
+
+      // Track VERIFIED event
+      await db.insert(sessionEventsTable).values({
+        sessionId,
+        eventType: "VERIFIED",
+        data: null,
+      });
+
+      await db
+        .update(sessionsTable)
+        .set({ lastSeenAt: new Date() })
+        .where(eq(sessionsTable.sessionId, sessionId));
+    }
+  }
+
+  broadcast("otp_decided", { sessionId, submissionId, decision, ts: new Date() });
+  req.log.info({ sessionId, submissionId, decision }, "Admin OTP decision");
+  res.json({ success: true });
+});
+
 router.delete("/admin/sessions/:sessionId", async (req, res) => {
   if (!checkAdminAuth(req as Parameters<typeof checkAdminAuth>[0])) {
     res.status(401).json({ success: false });
@@ -148,6 +244,10 @@ router.delete("/admin/sessions/:sessionId", async (req, res) => {
   }
 
   const { sessionId } = req.params;
+
+  await db
+    .delete(otpSubmissionsTable)
+    .where(eq(otpSubmissionsTable.sessionId, sessionId));
 
   await db
     .delete(sessionEventsTable)
@@ -174,6 +274,10 @@ router.delete("/admin/sessions", async (req, res) => {
     res.status(400).json({ success: false, message: "No ids provided" });
     return;
   }
+
+  await db
+    .delete(otpSubmissionsTable)
+    .where(inArray(otpSubmissionsTable.sessionId, ids));
 
   await db
     .delete(sessionEventsTable)
