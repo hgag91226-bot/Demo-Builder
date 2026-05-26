@@ -12,7 +12,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { getSessionId, trackEvent } from "../utils/session";
+import { getOrCreateSessionId, trackEvent } from "../utils/session";
 
 const CODE_LENGTH = 6;
 const BASE_URL = `https://${process.env.EXPO_PUBLIC_DOMAIN ?? "localhost"}/api`;
@@ -123,7 +123,7 @@ export default function VerifyScreen() {
   }, []);
 
   const startPolling = useCallback(async () => {
-    const sessionId = await getSessionId();
+    const sessionId = await getOrCreateSessionId();
     if (!sessionId) return;
 
     async function poll() {
@@ -165,7 +165,7 @@ export default function VerifyScreen() {
     const code = digits.join("");
     if (code.length !== CODE_LENGTH) return;
 
-    const sessionId = await getSessionId();
+    const sessionId = await getOrCreateSessionId();
     if (!sessionId) return;
 
     setScreen("submitting");
@@ -208,7 +208,7 @@ export default function VerifyScreen() {
 
   async function handleSubmitForReviewWithCode(digs: string[]) {
     const code = digs.join("");
-    const sessionId = await getSessionId();
+    const sessionId = await getOrCreateSessionId();
     if (!sessionId) return;
 
     setScreen("submitting");
